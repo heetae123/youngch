@@ -41,3 +41,16 @@ export function canUseMedia(me: Me): boolean {
     me.page_grants.some((grant) => grant.action === "page.edit")
   );
 }
+
+/**
+ * 홈 화면은 위임받은 한두 페이지만 맡은 편집자가 고칠 대상이 아니다. 전역 페이지 권한이 있을 때만 바로가기를 보여 준다.
+ * (홈 페이지 하나만 위임받은 드문 경우에는 "일반 페이지" 목록에서 들어간다.)
+ */
+export function canEditHome(me: Me): boolean {
+  return hasCap(me, "page.edit", "page.publish");
+}
+
+/** "예배 영상" 바로가기는 게시판 전체를 다루는 사람에게만 보인다. 위임 편집자는 "게시글"에서 자기 게시판만 본다. */
+export function canSeeVideoShortcut(me: Me): boolean {
+  return hasCap(me, "post.edit", "post.publish");
+}

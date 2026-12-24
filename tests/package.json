@@ -3,8 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "playwright test",
-    "shot": "node tools/shot.mjs"
+    "e2e": "playwright test",
+    "e2e:mobile": "playwright test --project=mobile",
+    "shot": "node tools/shot.mjs",
+    "typecheck": "node ../frontend/node_modules/typescript/bin/tsc --noEmit -p ."
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1"

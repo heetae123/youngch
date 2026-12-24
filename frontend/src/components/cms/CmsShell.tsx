@@ -13,7 +13,7 @@ import { Spinner } from "@/components/ui/Feedback";
 import { ToastProvider } from "@/components/ui/Toast";
 import { adminApi, ApiError } from "@/lib/api/client";
 import type { Me } from "@/lib/api/types";
-import { canSeePages, canSeePosts, canUseMedia, hasCap, SessionContext } from "@/lib/cms/session";
+import { SessionContext, canEditHome, canSeePages, canSeePosts, canSeeVideoShortcut, canUseMedia, hasCap } from "@/lib/cms/session";
 
 interface NavItem {
   href: string;
@@ -38,7 +38,7 @@ const NAV: NavGroup[] = [
   {
     title: "화면 구성",
     items: [
-      { href: "/cms/pages/home", label: "홈페이지 편집", icon: Home, show: canSeePages },
+      { href: "/cms/pages/home", label: "홈페이지 편집", icon: Home, show: canEditHome },
       { href: "/cms/pages", label: "일반 페이지", icon: FileText, show: canSeePages },
       { href: "/cms/menus", label: "메뉴 관리", icon: ListTree, show: (me) => hasCap(me, "menu.manage") },
     ],
@@ -47,7 +47,7 @@ const NAV: NavGroup[] = [
     title: "게시판",
     items: [
       { href: "/cms/posts", label: "게시글", icon: MessagesSquare, show: canSeePosts },
-      { href: "/cms/videos", label: "예배 영상", icon: Video, show: canSeePosts },
+      { href: "/cms/videos", label: "예배 영상", icon: Video, show: canSeeVideoShortcut },
       { href: "/cms/boards", label: "게시판 설정", icon: FolderOpen, show: (me) => hasCap(me, "board.manage") },
       { href: "/cms/media", label: "사진·파일", icon: ImageIcon, show: canUseMedia },
     ],

@@ -43,3 +43,6 @@ Thumbs.db
 .vscode/
 .claude/
 .serena/
+tests/.auth/
+tests/test-results/
+tests/playwright-report/

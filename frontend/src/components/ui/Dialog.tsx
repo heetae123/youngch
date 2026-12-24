@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { Button } from "./Button";
@@ -19,6 +19,7 @@ interface DialogProps {
 export function Dialog({ open, title, onClose, children, footer, wide }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const wanted = useRef(open);
+  const titleId = useId();
 
   useEffect(() => {
     wanted.current = open;
@@ -34,6 +35,7 @@ export function Dialog({ open, title, onClose, children, footer, wide }: DialogP
   return (
     <dialog
       ref={ref}
+      aria-labelledby={open ? titleId : undefined}
       onClose={(event) => {
         // React 는 close 이벤트를 부모로도 전달한다. 안쪽 대화상자가 닫힐 때 바깥까지 닫히지 않게 한다.
         const node = ref.current;
@@ -52,7 +54,7 @@ export function Dialog({ open, title, onClose, children, footer, wide }: DialogP
       {open ? (
         <div className="flex max-h-[85vh] flex-col">
           <header className="flex items-center justify-between gap-4 border-b border-line px-5 py-3">
-            <h2 className="font-sans text-lg font-bold">{title}</h2>
+            <h2 id={titleId} className="font-sans text-lg font-bold">{title}</h2>
             <button type="button" onClick={onClose} aria-label="닫기" className="tap inline-flex items-center justify-center rounded-lg text-muted hover:bg-soft">
               <X className="size-5" aria-hidden />
             </button>
