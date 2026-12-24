@@ -149,6 +149,8 @@
 | `GET /admin/auth/me` | **Me** |
 | `POST /admin/auth/password` | `{old_password,new_password}` → 204. 비밀번호 검증기 적용, 세션 유지, `must_change_password=false` |
 
+`must_change_password=true` 인 계정은 `auth/{csrf,me,logout,password}` 를 뺀 모든 관리 API 에서 403 `password_change_required` 를 받는다.
+
 **Me**: `{"id","username","display_name","email","is_superuser","must_change_password","roles":[{"code","name"}],"capabilities":["page.edit",…],"board_grants":[{"board_id","action","scope"}],"page_grants":[{"page_id","action"}]}`
 
 ### 2.2 계정·역할 `[user.manage]`
@@ -240,6 +242,7 @@
 - `POST /admin/boards` `{slug,name,type,description?,access?,settings?,path?}` · `GET|PATCH /admin/boards/{id}` · `DELETE`(게시글이 있거나 메뉴가 연결했으면 409 `in_use`)
 - `settings` 스키마: `{page_size:5~50(기본 20),list_style:"list|card|gallery|video",show_author:bool(기본 true),show_view_count:bool}`
 - 새 게시판의 `access` 기본값은 `restricted`(기본 차단). `public` 전환은 감사 기록에 남긴다.
+- `access=public` 으로 만들기·바꾸기, `status` 를 `active` 로 되돌리기는 `[board.manage]` + 전역 `[post.publish]`(없으면 403). 게시판 표현의 `can_change_access` 가 이 권한 여부다.
 
 ### 2.9 게시글 (B06·B08)
 | 메서드·경로 | 권한 | 설명 |
@@ -287,6 +290,7 @@
 
 ### 2.11 SEO·주소 `[seo.manage]` (B10)
 - `GET|PUT /admin/seo/{page|board|post}/{id}` `{title,description,og_asset_id,noindex}`
+  - `og_asset_id` 를 새 값으로 바꾸려면: 본인이 볼 수 있는 이미지(아니면 400)이고 대상의 게시 권한(page→`page.publish@page`, post→`post.publish@post`, board→전역 `post.publish`; 아니면 403)이 있어야 한다. 유지·해제는 `seo.manage` 만으로 된다. 사이트 설정의 이미지도 새로 넣는 값은 본인이 볼 수 있는 이미지여야 한다(400).
 - `GET /admin/routes?q=&target_type=` → `[{"id","path","target_type","target":{"id","title"},"is_primary","is_active"}]`(페이지네이션)
 - `PUT /admin/routes/target/{page|board}/{id}` `{path}` → 대표 주소 지정·변경(`apps.seo.services.set_primary_route`). 옛 주소는 alias로 남는다.
 - `PATCH /admin/routes/{id}` `{is_active}` · `DELETE /admin/routes/{id}`(비대표 alias만)
@@ -306,3 +310,57 @@
 
 ### 2.13 이관 도구 (B13) — CLI만, API 없음
 `manage.py legacy_inspect|legacy_dryrun|legacy_import|legacy_verify --source <번들 경로> [--adapter sample_json]`. 상세는 `migration/README.md`. 실제 카야 어댑터는 원본 형식 확인 후 추가한다.
+
+## 3. 구현 반영 사항 (본문과 다르면 이 절이 우선)
+
+구현·리뷰 과정에서 확정된 규칙이다. 테스트가 이 동작을 고정한다(`backend/apps/*/tests`, `backend/apps/core/tests/test_journeys.py`, `test_security_fixes.py`).
+
+### 3.1 공통
+- 목록 응답은 모두 0.3의 페이지네이션 형식이다: 계정, 역할, 감사 기록, 백업, 주소, 주소 연결 포함.
+- 사람을 가리키는 값(`updated_by`, 리비전의 `created_by`, 대시보드 `pending[].updated_by`)은 `{id, name} | null`이다.
+- `lock_version`이 필요한 쓰기에 값을 빼면 409 `lock_version_required`, 값이 낡았으면 409 `conflict`(+`current_lock_version`).
+  - 페이지: 초안 저장·초안 버리기(`?lock_version=`)·게시·게시 취소·복원.
+  - 게시글: 초안 저장·게시·게시 취소·상단 고정·복원. 초안 버리기는 선택, 삭제·복구는 받지 않는다.
+- 사이트 설정·테마의 `revision`은 0에서 시작하고 `PATCH`는 기존 값에 병합한다. `revision`이 없으면 400, 낡았으면 409(+`current_revision`).
+- 그 밖의 409 코드: `in_use`, `has_children`, `system_role`, `last_admin`, `primary_route`, `post_deleted`, `not_deleted`, `not_published`, `no_draft`, `no_published_revision`, `not_restorable`, `revision_not_frozen`.
+- `must_change_password`인 계정은 `auth/{csrf,me,logout,password}`를 뺀 모든 관리 API에서 403 `password_change_required`를 받는다.
+- 공개 API·`/health`·`/ready` 응답에는 `Set-Cookie`가 없다. 관리 세션 만료는 관리 API 사용 시 최대 5분에 한 번 연장된다.
+
+### 3.2 권한 (공개 여부를 바꾸는 쓰기는 게시 권한이 필요하다)
+| 동작 | 필요한 권한 |
+|---|---|
+| 페이지 `access` 변경 | 그 페이지의 `page.publish` |
+| 페이지 이름·slug 변경 | 첫 게시 전 `page.edit`, 게시 후 `page.publish` |
+| 게시판을 `public`으로 생성·전환, `active`로 복귀 | `board.manage` + 전역 `post.publish` (응답의 `can_change_access`) |
+| SEO `og_asset_id`를 새 값으로 지정 | `seo.manage` + 대상의 게시 권한. 본인이 볼 수 있는 이미지만(아니면 400) |
+| 사이트 설정에 새 로고·대표 이미지 지정 | `site.manage`. 본인이 볼 수 있는 이미지만(아니면 400) |
+| 게시글 내용 읽기 | `board.manage`만으로는 읽을 수 없다. `post.edit`/`post.publish`가 필요 |
+| 계정·역할 수정 | 자기 역할·활성 상태는 못 바꾼다. 자신에게 없는 권한(게시판·페이지 위임 포함)을 가진 계정·역할은 최고 관리자만 수정. 자기 자신에게 `set-password` 불가 |
+
+### 3.3 페이지·블록
+- 블록 검증 오류는 `fields.blocks.{index}`에 담긴다.
+- 미리보기 응답의 파일 주소는 `/api/v1/admin/media/{id}/download`로 바뀌어 나온다. 노출 기간 밖의 배너에는 `data.outside_window`가 붙는다.
+- 공개 응답의 `updated_at`은 마지막 게시 시각이다. 홈의 canonical은 `/`다.
+- 페이지를 삭제하면 그 페이지의 주소(대표·옛 주소)를 모두 지우고 slug를 `…--deleted-{id}`로 바꾼다. 같은 주소·slug로 새 페이지를 만들 수 있다. 페이지 복구 기능은 없다.
+- 메뉴는 대상이 게시·운영 중이고 주소가 있을 때만 `restricted` 표시와 함께 방문자 메뉴에 나온다. 대상이 초안·숨김이면 메뉴에서 빠진다.
+- 제한 페이지의 안내(`resolve`의 `title`)에는 게시된 리비전의 제목만 나간다.
+
+### 3.4 게시판·게시글
+- `GET /admin/posts?deleted=true`로 삭제된 글을 본다. 목록 항목에 `view_count`, `path`, `deleted_at`이 있다.
+- 게시판 설정에 `show_view_count`가 있다. `PATCH /admin/boards/{id}`는 `settings`를 병합한다.
+- 이전 글은 더 오래된 글, 다음 글은 더 새 글이다.
+- 첨부는 리비전당 100개까지. `image`·`cover` 역할은 이미지 파일만. `inline` 행은 서버가 본문에서 다시 만든다(보내도 무시).
+- 삭제한 글을 복구하면 숨김 상태로 돌아온다.
+- 영상 게시판은 YouTube 주소 또는 11자 영상 ID만 받는다.
+
+### 3.5 파일·주소
+- `GET /public/files/{id}`는 파일명·끝 슬래시 유무와 관계없이 같은 응답이다. PDF는 inline, CSP `default-src 'none'`(그 밖의 형식은 `sandbox` 포함).
+- `resolve`의 `path`는 디코딩된 경로, `query`는 URL 인코딩된 문자열이다. 광고 추적 매개변수(`utm_*`, `fbclid` 등)는 비교 전에 뺀다.
+- 운영 중인 제한 게시판 아래의 `/<번호>` 주소는 글이 있든 없든 `restricted`다(존재 여부를 알리지 않는다).
+- 주소 연결은 외부 주소, 자기 자신, 연쇄(연결의 연결), 이미 쓰는 주소를 가리는 등록을 400으로 거부한다.
+- 옛 사이트 번호 연결(`legacy_id_map`): `source_system="kaya"`, 종류는 `post`·`board`, `target_id`는 숫자 문자열.
+- sitemap에는 `/`와 공개된 페이지·게시판·게시글만 들어간다.
+
+### 3.6 알려진 차이
+- OpenAPI 문서(`/api/v1/schema`)는 일부 응답 형식이 비어 있다. 이 문서와 테스트가 기준이다.
+- 댓글 API는 없다(모델만 있음, D03 승인 대기).

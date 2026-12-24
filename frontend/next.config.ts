@@ -10,6 +10,11 @@ const BACKEND = (process.env.BACKEND_INTERNAL_URL ?? "http://127.0.0.1:8010").re
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
+  experimental: {
+    // proxy.ts 가 있으면 Next 가 요청 본문을 메모리에 버퍼링하며 기본 한도는 10MB 다(초과분은 잘린다).
+    // 파일 업로드(백엔드 한도 50MB)가 /api rewrite 를 지나가므로 그보다 조금 크게 잡는다.
+    proxyClientMaxBodySize: "55mb",
+  },
   turbopack: {
     rules: {
       "*.css": {

@@ -1,10 +1,10 @@
 "use client";
 
 import { CheckCircle2, CircleAlert, X } from "lucide-react";
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { errorMessage } from "@/lib/api/client";
+import { friendlyError } from "@/lib/cms/errors";
 
 interface ToastItem {
   id: number;
@@ -22,6 +22,15 @@ const ToastContext = createContext<ToastApi | null>(null);
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
+  const region = useRef<HTMLDivElement>(null);
+
+  // 대화상자(<dialog>)는 최상위 레이어에 뜬다. 알림이 그 뒤에 가려지지 않도록 popover 로 다시 올린다.
+  useEffect(() => {
+    const node = region.current;
+    if (!node || typeof node.showPopover !== "function") return;
+    if (node.matches(":popover-open")) node.hidePopover();
+    if (items.length > 0) node.showPopover();
+  }, [items]);
 
   const dismiss = useCallback((id: number) => setItems((current) => current.filter((item) => item.id !== id)), []);
   const push = useCallback(
@@ -37,7 +46,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const api = useMemo<ToastApi>(
     () => ({
       success: (text) => push("success", text),
-      error: (error) => push("error", typeof error === "string" ? error : errorMessage(error)),
+      error: (error) => push("error", typeof error === "string" ? error : friendlyError(error)),
     }),
     [push],
   );
@@ -45,7 +54,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[100] flex flex-col items-center gap-2 px-4" aria-live="polite">
+      <div
+        ref={region}
+        popover="manual"
+        className="pointer-events-none fixed inset-x-0 bottom-4 top-auto z-[100] m-0 flex w-full max-w-none flex-col items-center gap-2 overflow-visible border-0 bg-transparent px-4 py-0"
+        aria-live="polite"
+      >
         {items.map((item) => (
           <div
             key={item.id}

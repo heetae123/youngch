@@ -42,11 +42,14 @@ if ENVIRONMENT == "dev":
 else:
     SECRET_KEY = env("DJANGO_SECRET_KEY")
 
+# /django-admin/ 노출 여부. 기본은 DEV 에서만 연다(열어도 superuser 만 들어간다).
+ENABLE_DJANGO_ADMIN = env_bool("YCH_ENABLE_DJANGO_ADMIN", ENVIRONMENT == "dev")
+
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver")
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS", "http://localhost:3010,http://127.0.0.1:3010")
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    "apps.core.admin_config.SuperuserAdminConfig",  # django.contrib.admin (superuser 전용)
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -68,10 +71,12 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "apps.core.middleware.RequestIdMiddleware",
+    "apps.core.middleware.CookielessPublicMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.core.middleware.SlidingAdminSessionMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -154,7 +159,8 @@ BACKUP_ROOT = Path(env("YCH_BACKUP_ROOT", str(BASE_DIR.parent / "backups")))
 
 # --- 세션·보안 (P11) -------------------------------------------------------
 SESSION_COOKIE_AGE = 60 * 60 * 8
-SESSION_SAVE_EVERY_REQUEST = True
+# 만료 연장은 SlidingAdminSessionMiddleware 가 로그인한 관리 요청에서만 한다.
+SESSION_SAVE_EVERY_REQUEST = False
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
@@ -167,7 +173,8 @@ if ENVIRONMENT != "dev":
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_HSTS_SECONDS = int(env("DJANGO_HSTS_SECONDS", "3600"))
 
-NUM_PROXIES = int(env("YCH_NUM_PROXIES", "1"))
+# 신뢰하는 앞단 프록시 수. 기본 0(X-Forwarded-For 를 믿지 않음). 배포에서 명시적으로 선언한다.
+NUM_PROXIES = int(env("YCH_NUM_PROXIES", "0"))
 
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
@@ -189,7 +196,8 @@ REST_FRAMEWORK = {
     },
     "TEST_REQUEST_DEFAULT_FORMAT": "json",
     # 신뢰하는 프록시 단수. 요청 제한(throttle)과 감사 기록의 IP 는 X-Forwarded-For 의 뒤에서 N번째 값을 쓴다.
-    # DEV: 브라우저 → Next.js(/api 프록시) → Django = 1. 운영에서 앞단 프록시가 더 있으면 그 수만큼 올린다.
+    # 운영은 X-Forwarded-For 를 덧붙이거나 덮어쓰는 앞단 프록시 뒤에 두고 1 로 설정한다.
+    # Next.js(/api 프록시)는 이 헤더를 추가하지 않으므로 단수에 세지 않는다.
     # 0 이면 X-Forwarded-For 를 믿지 않고 접속 주소(REMOTE_ADDR)만 쓴다.
     "NUM_PROXIES": NUM_PROXIES,
 }

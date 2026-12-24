@@ -49,7 +49,9 @@ def _page_result(route: UrlRoute, page: Page) -> dict[str, Any]:
         and page.deleted_at is None
         and page.published_revision_id is not None
     ):
-        outcome = _restricted(page.title)
+        # 방문자에게는 게시된 리비전의 제목만 보여 준다. page.title 은 게시 뒤에도 바뀔 수 있는 관리용 이름이다.
+        published = page.published_revision
+        outcome = _restricted(published.title if published else page.title)
     else:
         return _not_found()
     if route.is_primary:

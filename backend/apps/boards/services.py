@@ -20,9 +20,11 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.accounts.models import User
+from apps.accounts.permissions import has_cap
 from apps.audit import services as audit
+from apps.cms.blocks import check_json_strings
 from apps.core.concurrency import bump_lock_version
-from apps.core.exceptions import ConflictError, InUseError
+from apps.core.exceptions import ConflictError, DeniedWithReason, InUseError
 from apps.core.sanitize import sanitize_html, strip_tags
 from apps.media.models import MediaAsset
 from apps.media.services import extract_asset_ids, visible_assets_for
@@ -43,9 +45,18 @@ def _invalid(field: str, message: str) -> ValidationError:
     return ValidationError({field: [message]})
 
 
+def _check_json(value: Any, field: str) -> None:
+    """NUL·서로게이트·과도한 중첩은 DB 에서 500 이 되므로 입력 오류로 돌려준다."""
+    try:
+        check_json_strings(value)
+    except ValidationError as exc:
+        raise ValidationError({field: exc.detail}) from None
+
+
 def _text(value: Any, field: str, limit: int, *, required: bool = False) -> str:
-    if not isinstance(value, str) or "\x00" in value:
+    if not isinstance(value, str):
         raise _invalid(field, "올바른 문자열이 아닙니다.")
+    _check_json(value, field)
     cleaned = value.strip()
     if required and not cleaned:
         raise _invalid(field, "이 필드는 필수 항목입니다.")
@@ -55,6 +66,12 @@ def _text(value: Any, field: str, limit: int, *, required: bool = False) -> str:
 
 
 # --- 게시판 ----------------------------------------------------------------
+
+
+def _require_publisher(actor: User | None) -> None:
+    """게시판을 여는 것은 그 안의 글을 한꺼번에 게시하는 것과 같다. actor=None 은 시스템 호출."""
+    if actor is not None and not has_cap(actor, "post.publish"):
+        raise DeniedWithReason("게시판을 공개로 바꾸려면 게시 권한이 필요합니다.")
 
 
 def _set_board_path(board: Board, path: str) -> None:
@@ -79,6 +96,9 @@ def create_board(
     path: str | None = None,
     requirement_id: str = "",
 ) -> Board:
+    if access == Board.Access.PUBLIC:
+        _require_publisher(actor)
+    _check_json(settings, "settings")
     board = Board(
         slug=slug,
         name=name,
@@ -109,6 +129,11 @@ def update_board(board: Board, *, actor: User | None, **changes: Any) -> Board:
         raise _invalid("non_field_errors", f"변경할 수 없는 항목입니다: {', '.join(unknown)}")
     locked = Board.objects.select_for_update().get(pk=board.pk)
     before_access = locked.access
+    opens_access = changes.get("access") == Board.Access.PUBLIC and before_access != Board.Access.PUBLIC
+    activates = changes.get("status") == Board.Status.ACTIVE and locked.status != Board.Status.ACTIVE
+    if opens_access or activates:
+        _require_publisher(actor)
+    _check_json(changes.get("settings"), "settings")
     changed: list[str] = []
     for field in _BOARD_FIELDS:
         if field in changes and getattr(locked, field) != changes[field]:
@@ -150,8 +175,9 @@ def delete_board(board: Board, *, actor: User | None) -> None:
 
 
 def _clean_body(body: Any) -> tuple[str, str]:
-    if not isinstance(body, str) or "\x00" in body:
+    if not isinstance(body, str):
         raise _invalid("body", "올바른 문자열이 아닙니다.")
+    _check_json(body, "body")
     cleaned = sanitize_html(body)
     plain = " ".join(html.unescape(strip_tags(_BLOCK_END_RE.sub(r"\1 ", cleaned))).split())
     return cleaned, plain
@@ -192,6 +218,7 @@ def _clean_sermon(raw: Any) -> dict[str, Any]:
 def _clean_metadata(board: Board, metadata: Any) -> dict[str, Any]:
     if not isinstance(metadata, dict):
         raise _invalid("metadata", "metadata 는 객체 형태여야 합니다.")
+    _check_json(metadata, "metadata")
     unknown = sorted(str(key) for key in set(metadata) - {"sermon"})
     if unknown:
         raise _invalid("metadata", f"알 수 없는 항목입니다: {', '.join(unknown)}")
@@ -206,6 +233,7 @@ def _parse_attachments(attachments: list[dict[str, Any]]) -> list[tuple[uuid.UUI
     """(asset_id, role, caption) 목록. inline 역할은 본문에서 다시 만들기 때문에 버린다."""
     rows: list[tuple[uuid.UUID, str, str]] = []
     seen: set[tuple[uuid.UUID, str]] = set()
+    _check_json(attachments, "attachments")
     for item in attachments:
         if not isinstance(item, dict):
             raise _invalid("attachments", "첨부 항목 형식이 올바르지 않습니다.")

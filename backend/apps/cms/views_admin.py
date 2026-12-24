@@ -256,14 +256,18 @@ class PageDetailView(StaffView):
         return Response(presenters.page_detail(_actor(request), page))
 
     def patch(self, request: Request, page_id: int) -> Response:
-        page = _page_for(request, page_id, "page.edit")
+        page = _page_for(request, page_id, *_VIEW_ACTIONS)
         data = _valid(PagePatchSerializer(data=request.data))
+        can_edit = can_page(request.user, "page.edit", page)
         can_publish = can_page(request.user, "page.publish", page)
-        if data.get("access", page.access) != page.access and not can_publish:
-            raise PermissionDenied()
-        # 게시한 적이 있는 페이지의 이름·slug 는 방문자에게 영향을 주므로 게시 권한이 필요하다.
+        access_changed = data.get("access", page.access) != page.access
         renamed = data.get("title", page.title) != page.title or data.get("slug", page.slug) != page.slug
-        if renamed and page.published_revision_id is not None and not can_publish:
+        # 공개 범위는 게시 권한. 이름·slug 는 첫 게시 전에는 편집, 게시한 뒤에는 방문자에게 보이므로 게시 권한.
+        if access_changed and not can_publish:
+            raise PermissionDenied()
+        if renamed and not (can_edit if page.published_revision_id is None else can_publish):
+            raise PermissionDenied()
+        if not access_changed and not renamed and not can_edit:
             raise PermissionDenied()
         services.update_page(
             page,

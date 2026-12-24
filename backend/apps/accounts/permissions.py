@@ -157,18 +157,36 @@ def can_upload_media(user: Any) -> bool:
 
 
 class IsStaffUser(BasePermission):
-    """관리 API 의 최소 조건: 로그인한 활성 관리 계정."""
+    """관리 API 의 최소 조건: 로그인한 활성 관리 계정.
+
+    임시 비밀번호 상태(must_change_password)면 계정 복구용 API 말고는 모두 거부한다.
+    """
+
+    allow_pending_password_change = False
 
     def has_permission(self, request: Request, view: APIView) -> bool:
-        return is_staff_user(request.user)
+        if not is_staff_user(request.user):
+            return False
+        if not self.allow_pending_password_change and getattr(request.user, "must_change_password", False):
+            # DRF 가 message·code 를 읽어 PermissionDenied 를 만든다.
+            self.message = "비밀번호를 먼저 변경해 주세요."
+            self.code = "password_change_required"
+            return False
+        return True
+
+
+class IsStaffForAccountRecovery(IsStaffUser):
+    """내 정보·로그아웃·비밀번호 변경: 임시 비밀번호 상태에서도 열려 있어야 한다."""
+
+    allow_pending_password_change = True
 
 
 def require(*capabilities: str) -> type[BasePermission]:
     """전역 권한 중 하나라도 있으면 통과하는 DRF permission 클래스를 만든다."""
 
-    class _HasCapability(BasePermission):
+    class _HasCapability(IsStaffUser):
         def has_permission(self, request: Request, view: APIView) -> bool:
-            if not is_staff_user(request.user):
+            if not super().has_permission(request, view):
                 return False
             return any(has_cap(request.user, capability) for capability in capabilities)
 

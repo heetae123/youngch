@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from apps.core.middleware import get_request_id
+from apps.core.middleware import current_request, get_request_id
 from apps.core.net import client_ip
 
 from .models import AuditLog
@@ -31,7 +31,12 @@ def record(
     summary: dict[str, Any] | None = None,
     actor: Any = None,
 ) -> AuditLog:
-    """감사 기록 1건을 남긴다. request 는 DRF Request / HttpRequest / None 모두 허용."""
+    """감사 기록 1건을 남긴다. request 는 DRF Request / HttpRequest / None 모두 허용.
+
+    None(서비스 계층 호출)이면 처리 중인 요청에서 IP 를, actor 를 안 넘겼으면 사용자도 가져온다.
+    """
+    if request is None:
+        request = current_request()
     http_request = getattr(request, "_request", request)
     user = actor if actor is not None else getattr(request, "user", None)
     if user is not None and not getattr(user, "is_authenticated", False):

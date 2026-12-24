@@ -119,6 +119,8 @@ export function CmsShell({ children }: { children: ReactNode }) {
   const [failed, setFailed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const onLoginPage = pathname === "/cms/login";
+  // 미리보기는 방문자 화면 그대로 보여야 하므로 관리 화면의 틀(사이드바·상단 바)을 그리지 않는다. 로그인 확인은 똑같이 한다.
+  const bare = pathname.startsWith("/cms/preview/");
 
   const handleFailure = useCallback(
     (error: unknown) => {
@@ -190,6 +192,14 @@ export function CmsShell({ children }: { children: ReactNode }) {
 
   if (!session || !me) return <Spinner label="로그인 상태를 확인하는 중입니다…" />;
 
+  if (bare) {
+    return (
+      <SessionContext.Provider value={session}>
+        <ToastProvider>{children}</ToastProvider>
+      </SessionContext.Provider>
+    );
+  }
+
   return (
     <SessionContext.Provider value={session}>
       <ToastProvider>
@@ -234,14 +244,17 @@ export function CmsShell({ children }: { children: ReactNode }) {
 
           <main id="cms-main" className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">
             {me.must_change_password && pathname !== "/cms/account" ? (
-              <div role="alert" className="mb-6 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-ink">
-                임시 비밀번호를 쓰고 있습니다.{" "}
-                <Link href="/cms/account" className="font-semibold text-primary underline">
-                  지금 비밀번호를 바꿔 주세요.
+              // 임시 비밀번호 상태에서는 서버가 다른 관리 기능을 모두 거부한다(password_change_required). 화면도 같은 안내만 보여 준다.
+              <div role="alert" className="mx-auto mt-10 max-w-xl rounded-xl border border-warn/40 bg-warn/10 p-6 text-center text-ink">
+                <p className="text-xl font-bold">비밀번호를 먼저 바꿔 주세요</p>
+                <p className="mt-2 text-muted">임시 비밀번호로 로그인했습니다. 새 비밀번호를 정한 뒤에 관리 기능을 쓸 수 있습니다.</p>
+                <Link href="/cms/account" className="tap mt-5 inline-flex items-center justify-center rounded-lg bg-primary px-5 font-semibold text-white">
+                  비밀번호 바꾸러 가기
                 </Link>
               </div>
-            ) : null}
-            {children}
+            ) : (
+              children
+            )}
           </main>
         </div>
       </ToastProvider>
@@ -282,7 +295,7 @@ export function CmsPageHeader({ title, description, actions, back }: { title: st
         <h1 className="font-sans text-2xl font-bold text-ink">{title}</h1>
         {description ? <p className="mt-1 text-muted">{description}</p> : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex flex-wrap items-center gap-2 md:max-w-[60%] md:shrink-0 md:justify-end">{actions}</div> : null}
     </div>
   );
 }

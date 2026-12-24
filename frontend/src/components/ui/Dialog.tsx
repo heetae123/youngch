@@ -18,6 +18,11 @@ interface DialogProps {
 /** 네이티브 <dialog>: 포커스 가두기·Esc 닫기·배경 비활성화를 브라우저가 처리한다. */
 export function Dialog({ open, title, onClose, children, footer, wide }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const wanted = useRef(open);
+
+  useEffect(() => {
+    wanted.current = open;
+  }, [open]);
 
   useEffect(() => {
     const node = ref.current;
@@ -29,7 +34,16 @@ export function Dialog({ open, title, onClose, children, footer, wide }: DialogP
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      onClose={(event) => {
+        // React 는 close 이벤트를 부모로도 전달한다. 안쪽 대화상자가 닫힐 때 바깥까지 닫히지 않게 한다.
+        const node = ref.current;
+        if (!node || event.target !== node) return;
+        onClose();
+        // 부모가 닫기를 거절하면(저장하지 않은 변경 확인에서 '취소') Esc 로 닫힌 창을 다시 연다.
+        window.setTimeout(() => {
+          if (wanted.current && node.isConnected && !node.open) node.showModal();
+        }, 50);
+      }}
       onClick={(event) => {
         if (event.target === ref.current) onClose();
       }}

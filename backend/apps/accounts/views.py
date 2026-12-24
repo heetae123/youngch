@@ -99,7 +99,7 @@ class LoginView(APIView):
 
 
 class LogoutView(APIView):
-    permission_classes = [permissions.IsStaffUser]
+    permission_classes = [permissions.IsStaffForAccountRecovery]
 
     @extend_schema(request=None, responses={204: None})
     def post(self, request: Request) -> Response:
@@ -109,7 +109,7 @@ class LogoutView(APIView):
 
 
 class MeView(APIView):
-    permission_classes = [permissions.IsStaffUser]
+    permission_classes = [permissions.IsStaffForAccountRecovery]
 
     @extend_schema(responses=serializers.MeSerializer)
     def get(self, request: Request) -> Response:
@@ -117,7 +117,7 @@ class MeView(APIView):
 
 
 class PasswordView(APIView):
-    permission_classes = [permissions.IsStaffUser]
+    permission_classes = [permissions.IsStaffForAccountRecovery]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "login"
 

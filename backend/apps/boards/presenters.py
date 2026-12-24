@@ -9,7 +9,7 @@ from typing import Any
 from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.accounts.permissions import can_board, can_post
+from apps.accounts.permissions import can_board, can_post, has_cap
 from apps.core.sanitize import sanitize_html
 from apps.media.models import MediaAsset
 from apps.media.services import admin_asset_dict, asset_public_dict
@@ -170,6 +170,8 @@ def admin_board_dict(board: Board, *, user: User, path: str | None, post_count: 
         "post_count": post_count,
         "can_edit_posts": can_board(user, "post.edit", board),
         "can_publish_posts": can_board(user, "post.publish", board),
+        # 게시판을 공개·활성으로 바꿀 수 있는가(board.manage + 전역 post.publish).
+        "can_change_access": has_cap(user, "board.manage") and has_cap(user, "post.publish"),
         "requirement_id": board.requirement_id,
     }
 

@@ -51,7 +51,9 @@ def file_response(asset: MediaAsset, *, disposition: str, cache_control: str) ->
     response["Content-Disposition"] = content_disposition(disposition, asset.original_filename)
     response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = cache_control
-    response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    # sandbox 가 있으면 브라우저 내장 PDF 뷰어가 뜨지 않는다. PDF 를 화면에 보일 때만 뺀다.
+    inline_pdf = disposition == "inline" and asset.mime == "application/pdf"
+    response["Content-Security-Policy"] = "default-src 'none'" if inline_pdf else "default-src 'none'; sandbox"
     return response
 
 

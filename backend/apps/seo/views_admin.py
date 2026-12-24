@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -16,6 +16,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.models import User
 from apps.accounts.permissions import require
 from apps.audit.services import record
 from apps.boards.models import Board, Post
@@ -89,7 +90,7 @@ class SeoMetadataView(_SeoAdminView):
         serializer = SeoMetadataSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
-            saved = save_seo_metadata(target, serializer.validated_data)
+            saved = save_seo_metadata(target, serializer.validated_data, actor=cast(User, request.user))
             record(request, "seo.update", target, summary=saved)
         return Response(saved)
 

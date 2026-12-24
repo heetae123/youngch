@@ -135,7 +135,7 @@ def test_route_change_keeps_alias_and_primary_is_protected(client: Any, anon: An
     assert client.delete(f"{BASE}/routes/{old.pk}").status_code == 204
 
 
-def test_seo_metadata(client: Any, manager: Any) -> None:
+def test_seo_metadata(client: Any, manager: Any, editor_publisher: Any, client_for: Any) -> None:
     page = make_page("p", path="/p")
     post = make_post(make_board("b"))
     image = store_upload(SimpleUploadedFile("a.png", image_bytes()), actor=manager)
@@ -143,10 +143,13 @@ def test_seo_metadata(client: Any, manager: Any) -> None:
     text = store_upload(SimpleUploadedFile("c.txt", b"x"), actor=manager)
     url = f"{BASE}/seo/page/{page.pk}"
     assert client.get(url).json() == {"title": "", "description": "", "og_asset_id": None, "noindex": False}
-    saved = client.put(url, {"title": "제목", "og_asset_id": str(image.id), "noindex": True})
+    # 대표 이미지를 새로 지정하려면 게시 권한이 있어야 한다(F1).
+    assert client.put(url, {"og_asset_id": str(image.id)}).status_code == 403
+    chief = client_for(editor_publisher)
+    saved = chief.put(url, {"title": "제목", "og_asset_id": str(image.id), "noindex": True})
     assert saved.status_code == 200 and saved.json()["og_asset_id"] == str(image.id)
     for bad in (private.id, text.id, "00000000-0000-4000-8000-000000000000"):
-        assert client.put(url, {"og_asset_id": str(bad)}).status_code == 400
+        assert chief.put(url, {"og_asset_id": str(bad)}).status_code == 400
     assert client.put(f"{BASE}/seo/post/{post.pk}", {"description": "설명"}).status_code == 200
     for missing in ("page/999999", "board/999999", "menu/1"):
         assert client.get(f"{BASE}/seo/{missing}").status_code == 404

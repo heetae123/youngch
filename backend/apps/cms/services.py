@@ -23,14 +23,16 @@ from apps.audit.services import record
 from apps.boards.models import Board
 from apps.core.concurrency import bump_lock_version
 from apps.core.exceptions import ConflictError, InUseError
+from apps.media.models import MediaAsset
 from apps.media.services import extract_asset_ids, visible_assets_for
-from apps.seo.services import set_primary_route
+from apps.seo.services import release_page_routes, set_primary_route
 
 from . import site_schema
 from .blocks import MAX_BLOCKS, check_json_strings, is_safe_href, validate_block
 from .models import Menu, Page, PageAssetRef, PageBlock, PageRevision, SiteSetting, ThemeSetting
 
 _SLUG_RE = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*")
+SLUG_MAX_LENGTH = 80  # Page.slug 의 max_length
 
 
 # --- 공통 --------------------------------------------------------------------
@@ -307,9 +309,14 @@ def soft_delete_page(page: Page, *, actor: User) -> None:
     home = SiteSetting.objects.filter(key="home").values_list("value", flat=True).first()
     if (home or {}).get("page_id") == locked.pk:
         raise InUseError("홈 화면으로 지정된 페이지는 삭제할 수 없습니다.")
+    # 주소와 slug 를 비워 같은 이름으로 다시 만들 수 있게 한다. "--" 는 입력 규칙상 불가능해 겹치지 않는다.
+    old_slug = locked.slug
+    suffix = f"--deleted-{locked.pk}"
+    locked.slug = f"{old_slug[: SLUG_MAX_LENGTH - len(suffix)]}{suffix}"
+    paths = release_page_routes(locked)
     locked.deleted_at = timezone.now()
-    locked.save(update_fields=["deleted_at", "updated_at"])
-    record(None, "page.delete", locked, actor=actor)
+    locked.save(update_fields=["slug", "deleted_at", "updated_at"])
+    record(None, "page.delete", locked, summary={"slug": old_slug, "paths": paths}, actor=actor)
     page.refresh_from_db()
 
 
@@ -319,6 +326,15 @@ def soft_delete_page(page: Page, *, actor: User) -> None:
 def _check_revision(current: int, expected: int | None) -> None:
     if expected is not None and expected != current:
         raise ConflictError(current_revision=current)
+
+
+def _check_new_setting_assets(before: dict[str, Any], after: dict[str, Any], actor: User) -> None:
+    """설정에 새로 들어오는 파일은 익명에게 공개되므로, 이 계정이 볼 수 있는 이미지만 받는다."""
+    for name, asset_id in after.items():
+        if not name.endswith("asset_id") or not asset_id or str(before.get(name)) == str(asset_id):
+            continue
+        if not visible_assets_for(actor).filter(pk=asset_id, kind=MediaAsset.Kind.IMAGE).exists():
+            raise ValidationError({name: ["고를 수 없는 이미지입니다."]})
 
 
 @transaction.atomic
@@ -331,7 +347,10 @@ def set_site_setting(key: str, value: dict[str, Any], *, actor: User, revision: 
     _check_revision(row.revision, revision)
     if not isinstance(value, dict):
         raise ValidationError({"value": ["객체 형식이어야 합니다."]})
-    row.value = site_schema.validate_value(key, {**site_schema.normalise_value(key, row.value), **value})
+    current = site_schema.normalise_value(key, row.value)
+    merged = site_schema.validate_value(key, {**current, **value})
+    _check_new_setting_assets(current, merged, actor)
+    row.value = merged
     row.revision += 1
     row.updated_by = actor
     row.save()

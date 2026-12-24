@@ -134,6 +134,8 @@ export interface BlockData {
   assets?: Record<string, Asset>;
   posts?: PostSummary[];
   board?: { slug: string; name: string; path: string | null } | null;
+  /** 미리보기의 hero 블록에만 온다: 지금이 노출 기간 밖이면 true. */
+  outside_window?: boolean;
 }
 
 /** config 의 모양은 type 별로 다르다(계약서 2.7 표). 렌더러에서 type 으로 좁혀 쓴다. */
@@ -251,7 +253,7 @@ export interface AdminUser {
   is_active: boolean;
   is_superuser: boolean;
   must_change_password: boolean;
-  role_codes: string[];
+  roles: { code: string; name: string }[];
   last_login: string | null;
   date_joined: string;
 }
@@ -270,8 +272,8 @@ export interface AdminRole {
 
 export interface CapabilityCatalog {
   capabilities: { code: string; label: string }[];
-  board_actions: string[];
-  page_actions: string[];
+  board_actions: { code: string; label: string }[];
+  page_actions: { code: string; label: string }[];
 }
 
 export interface AuditEntry {
@@ -288,7 +290,7 @@ export interface AuditEntry {
 
 export interface Dashboard {
   counts: { pages: number; boards: number; posts: number; media: number };
-  pending: { type: "page" | "post"; id: number; title: string; updated_at: string; updated_by: string | null }[];
+  pending: { type: "page" | "post"; id: number; title: string; updated_at: string; updated_by: { id: number; name: string } | null }[];
   recent_activity: AuditEntry[];
   restricted: { type: "page" | "board"; id: number; title: string; path: string | null }[];
 }
@@ -379,8 +381,8 @@ export interface AdminPageDetail extends AdminPageListItem {
     blocks: AdminBlock[];
     assets: Record<string, AdminAsset>;
     updated_at: string;
-    updated_by: string | null;
-  };
+    updated_by: { id: number; name: string } | null;
+  } | null;
   published: { revision_id: number; version: number; published_at: string | null } | null;
   routes: RouteItem[];
 }
@@ -390,11 +392,16 @@ export interface RevisionItem {
   version: number;
   title: string;
   change_note: string;
-  created_by: string | null;
+  created_by: { id: number; name: string } | null;
   created_at: string;
   frozen_at: string | null;
   is_published: boolean;
   restored_from_version: number | null;
+}
+
+export interface RevisionDetail extends RevisionItem {
+  blocks: AdminBlock[];
+  assets: Record<string, AdminAsset>;
 }
 
 // ---- 관리: 게시판·게시글 ------------------------------------------------
@@ -411,6 +418,8 @@ export interface AdminBoard {
   post_count: number;
   can_edit_posts: boolean;
   can_publish_posts: boolean;
+  /** 공개 전환·운영 복귀를 할 수 있는가(board.manage + 전역 post.publish). */
+  can_change_access: boolean;
   requirement_id: string;
 }
 
@@ -428,6 +437,8 @@ export interface AdminPostListItem {
   deleted_at?: string | null;
   has_unpublished_changes: boolean;
   lock_version: number;
+  view_count: number;
+  path: string | null;
   can_edit: boolean;
   can_publish: boolean;
 }
@@ -442,7 +453,38 @@ export interface SermonDraft {
   video_url?: string;
 }
 
-export interface AdminPostDetail extends Omit<AdminPostListItem, "board" | "title"> {
+export interface AdminAttachment {
+  asset: AdminAsset;
+  role: AttachmentRole;
+  caption: string;
+  position: number;
+}
+
+export interface PostAuthorRef {
+  id: number;
+  name: string;
+}
+
+export interface PostRevisionItem {
+  id: number;
+  version: number;
+  title: string;
+  change_note: string;
+  created_by: PostAuthorRef | null;
+  created_at: string;
+  frozen_at: string | null;
+  is_published: boolean;
+  restored_from_version: number | null;
+}
+
+export interface PostRevisionDetail extends PostRevisionItem {
+  body: string;
+  metadata: { sermon?: SermonDraft };
+  attachments: AdminAttachment[];
+}
+
+export interface AdminPostDetail extends Omit<AdminPostListItem, "board" | "title" | "view_count"> {
+  deleted_at: string | null;
   board: { id: number; slug: string; name: string; type: BoardType; path: string | null };
   path: string | null;
   editing: {
@@ -452,10 +494,10 @@ export interface AdminPostDetail extends Omit<AdminPostListItem, "board" | "titl
     title: string;
     body: string;
     metadata: { sermon?: SermonDraft };
-    attachments: { asset: AdminAsset; role: AttachmentRole; caption: string; position: number }[];
+    attachments: AdminAttachment[];
     change_note: string;
     updated_at: string;
-    updated_by: string | null;
+    updated_by: PostAuthorRef | null;
   };
   published: { revision_id: number; version: number; published_at: string | null } | null;
   sermon: Sermon | null;
@@ -484,6 +526,34 @@ export interface AdminRedirect {
   note: string;
   hit_count: number;
   last_hit_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LegacyMapEntry {
+  id: number;
+  source_system: string;
+  entity_type: string;
+  legacy_id: string;
+  target_type: string;
+  target_id: string;
+  locally_modified: boolean;
+  run_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MigrationRunItem {
+  id: number;
+  source_system: string;
+  mode: "inspect" | "dry_run" | "import" | "verify";
+  status: "running" | "succeeded" | "failed";
+  source_fingerprint: string;
+  stats: Record<string, unknown>;
+  started_at: string;
+  finished_at: string | null;
+  error_count: number;
+  warning_count: number;
 }
 
 export interface SeoCheck {
@@ -497,5 +567,17 @@ export interface OpsStatus {
   storage_ok: boolean;
   pending_migrations: boolean;
   media: { count: number; bytes: number };
-  last_backup: Record<string, { created_at: string; verify_status: string; size: number } | null>;
+  last_backup: { db: BackupEntry | null; media: BackupEntry | null };
+}
+
+export interface BackupEntry {
+  id: number;
+  kind: "db" | "media";
+  path: string;
+  size: number;
+  sha256: string;
+  verify_status: "pending" | "passed" | "failed";
+  verified_at: string | null;
+  note: string;
+  created_at: string;
 }

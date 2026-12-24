@@ -40,6 +40,10 @@ class InUseError(ConflictError):
     default_detail = "다른 곳에서 사용 중이라 삭제할 수 없습니다."
 
 
+class DeniedWithReason(exceptions.PermissionDenied):
+    """왜 거부됐는지 사용자에게 알려 줄 수 있는 403. 일반 PermissionDenied 는 고정 문구만 내보낸다."""
+
+
 def _flatten(detail: Any) -> Any:
     if isinstance(detail, dict):
         return {key: _flatten(value) for key, value in detail.items()}
@@ -74,6 +78,10 @@ def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response |
         return _envelope("not_found", "요청한 대상을 찾을 수 없습니다.", status.HTTP_404_NOT_FOUND)
     if isinstance(exc, exceptions.NotAuthenticated | exceptions.AuthenticationFailed):
         return _envelope("not_authenticated", "로그인이 필요합니다.", status.HTTP_401_UNAUTHORIZED)
+    if isinstance(exc, DeniedWithReason):
+        return _envelope("permission_denied", str(exc.detail), status.HTTP_403_FORBIDDEN)
+    if isinstance(exc, exceptions.PermissionDenied) and exc.get_codes() == "password_change_required":
+        return _envelope("password_change_required", str(exc.detail), status.HTTP_403_FORBIDDEN)
     if isinstance(exc, PermissionDenied | exceptions.PermissionDenied):
         return _envelope("permission_denied", "이 작업을 수행할 권한이 없습니다.", status.HTTP_403_FORBIDDEN)
     if isinstance(exc, exceptions.Throttled):

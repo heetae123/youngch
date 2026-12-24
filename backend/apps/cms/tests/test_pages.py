@@ -222,7 +222,8 @@ def test_soft_delete_and_in_use(boss: Any, anon: Any) -> None:
     assert boss.delete(f"{ADMIN}/pages/{free}").status_code == 204
     assert anon.get(f"{PUBLIC}/pages/free").status_code == 404
     assert boss.get(f"{ADMIN}/pages/{free}").status_code == 404
-    assert boss.post(f"{ADMIN}/pages", {"title": "t", "slug": "free"}).status_code == 400
+    # 삭제한 페이지의 slug 는 다시 쓸 수 있다(F6).
+    assert boss.post(f"{ADMIN}/pages", {"title": "t", "slug": "free"}).status_code == 201
 
 
 def test_bad_route_path_creates_nothing(boss: Any) -> None:

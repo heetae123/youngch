@@ -14,14 +14,16 @@ from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, Q
 from django.utils import timezone
 
+from apps.accounts.models import User
+from apps.accounts.permissions import can_page, can_post, has_cap
 from apps.boards.models import Board, Post
 from apps.boards.selectors import public_boards, public_posts
 from apps.cms.models import Page, PageBlock, SiteSetting
 from apps.cms.selectors import public_pages
-from apps.core.exceptions import ConflictError
+from apps.core.exceptions import ConflictError, DeniedWithReason
 from apps.core.sanitize import strip_tags
 from apps.media.models import MediaAsset
-from apps.media.services import public_url
+from apps.media.services import public_url, visible_assets_for
 
 from .models import SeoMetadata, UrlRedirect, UrlRoute
 from .paths import (
@@ -167,6 +169,14 @@ def delete_route(route: UrlRoute) -> None:
         )
 
 
+def release_page_routes(page: Page) -> list[str]:
+    """삭제하는 페이지의 주소(대표·alias)를 모두 풀어 다른 대상이 다시 쓸 수 있게 한다."""
+    routes = UrlRoute.objects.filter(**_target_filter(page))
+    paths = sorted(routes.values_list("path", flat=True))
+    routes.delete()
+    return paths
+
+
 # --- 리디렉션 ----------------------------------------------------------------
 
 REDIRECT_FIELDS = ("source_path", "source_query", "target_path", "status_code", "is_active", "note")
@@ -272,7 +282,31 @@ def get_seo_metadata(target: Page | Board | Post) -> dict[str, Any]:
     }
 
 
-def save_seo_metadata(target: Page | Board | Post, data: dict[str, Any]) -> dict[str, Any]:
+def _check_new_og_image(target: Page | Board | Post, asset_id: Any, actor: User | None) -> None:
+    """대표 이미지를 새로 지정하면 그 파일이 익명에게 공개된다. 게시와 같은 권한을 요구한다."""
+    stored = SeoMetadata.objects.filter(**_seo_filter(target)).values_list("og_asset_id", flat=True).first()
+    if stored is not None and str(stored) == str(asset_id):
+        return
+    if actor is None:
+        raise ValueError("og_asset_id 를 바꾸려면 save_seo_metadata 에 actor 를 넘겨야 합니다.")
+    if not visible_assets_for(actor).filter(pk=asset_id, kind=MediaAsset.Kind.IMAGE).exists():
+        raise ValidationError({"og_asset_id": "고를 수 없는 이미지입니다."})
+    if isinstance(target, Page):
+        allowed = can_page(actor, "page.publish", target)
+    elif isinstance(target, Post):
+        allowed = can_post(actor, "post.publish", target)
+    else:
+        allowed = has_cap(actor, "post.publish")
+    if not allowed:
+        raise DeniedWithReason("대표 이미지를 바꾸려면 게시 권한이 필요합니다.")
+
+
+def save_seo_metadata(
+    target: Page | Board | Post, data: dict[str, Any], *, actor: User | None = None
+) -> dict[str, Any]:
+    """actor 는 og_asset_id 를 새 값으로 바꿀 때 필수다(그 외에는 생략 가능 — seed 등)."""
+    if data.get("og_asset_id"):
+        _check_new_og_image(target, data["og_asset_id"], actor)
     asset = None
     if data.get("og_asset_id"):
         asset = MediaAsset.objects.filter(
