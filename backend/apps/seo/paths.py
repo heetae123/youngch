@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import parse_qsl, unquote, urlencode
 
 from django.core.exceptions import ValidationError
 
@@ -59,4 +59,42 @@ def validate_route_path(path: str) -> str:
 
 
 def is_internal_path(value: str) -> bool:
-    return bool(value) and value.startswith("/") and not value.startswith("//") and "\\" not in value
+    """리디렉션 도착지로 허용하는 사이트 내부 경로인가(외부 URL·//host·역슬래시·제어문자 거부)."""
+    if not value or not value.startswith("/") or value.startswith("//"):
+        return False
+    return not any(ch == "\\" or ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
+#: 광고·분석용 추적 파라미터. 리디렉션 매칭·저장 전에 제거한다.
+TRACKING_PARAMS: frozenset[str] = frozenset({"fbclid", "gclid", "NaPm"})
+TRACKING_PREFIXES: tuple[str, ...] = ("utm_", "n_")
+
+
+def strip_tracking_params(raw: str) -> str:
+    """추적 파라미터를 뺀 정규화 쿼리 문자열."""
+    pairs = parse_qsl((raw or "").lstrip("?"), keep_blank_values=True)
+    kept = [(k, v) for k, v in pairs if k not in TRACKING_PARAMS and not k.startswith(TRACKING_PREFIXES)]
+    return urlencode(sorted(kept))
+
+
+def has_control_or_space(value: str) -> bool:
+    """브라우저가 URL 에서 지워 버리는 탭·개행 등. '/<TAB>/host' 가 '//host' 가 되는 것을 막는다."""
+    return any(ch.isspace() or unicodedata.category(ch).startswith("C") for ch in value)
+
+
+def has_dot_segment(path: str) -> bool:
+    return any(unquote(segment) in {".", ".."} for segment in path.split("/"))
+
+
+def split_target(target: str) -> tuple[str, str]:
+    """내부 대상 경로를 (정규화 경로, 쿼리 문자열)로 나눈다. fragment 는 버린다."""
+    without_fragment = target.split("#", 1)[0]
+    path, _, query = without_fragment.partition("?")
+    return normalize_path(path), query
+
+
+def is_safe_redirect_target(value: str) -> bool:
+    """is_internal_path 에 더해 제어문자·공백·점 구간까지 거부한다."""
+    if not is_internal_path(value) or has_control_or_space(value):
+        return False
+    return not has_dot_segment(value.split("?", 1)[0].split("#", 1)[0])

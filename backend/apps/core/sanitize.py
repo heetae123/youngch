@@ -66,12 +66,17 @@ def strip_tags(raw: str | None) -> str:
     return " ".join(nh3.clean(raw, tags=set()).split())
 
 
+def _has_unsafe_chars(value: str) -> bool:
+    """제어문자·공백·역슬래시. 브라우저가 '/\\host', '/<tab>/host' 를 다른 사이트로 해석하는 것을 막는다."""
+    return any(ch == "\\" or ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
 def is_safe_link(value: str) -> bool:
     """블록 설정의 링크 값 검증: 사이트 내부 경로 또는 http(s)/mailto/tel 만 허용."""
-    if not value:
+    if not value or _has_unsafe_chars(value):
         return False
-    if value.startswith("/") and not value.startswith("//"):
-        return True
+    if value.startswith("/"):
+        return not value.startswith("//")
     parsed = urlparse(value)
     if parsed.scheme in {"http", "https"}:
         return bool(parsed.netloc)

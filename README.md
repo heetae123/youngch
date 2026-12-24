@@ -23,3 +23,31 @@ migration/   이관 도구: 원본 어댑터, 매핑, ETL, 대사 검증
 infra/       개발용 Docker 구성
 tests/       E2E(Playwright)
 ```
+
+## 개발 환경 실행
+
+필요: Docker, Python 3.12 + [uv](https://docs.astral.sh/uv/), Node.js 22.
+
+```bash
+# 1) 개발용 PostgreSQL (127.0.0.1:54329)
+docker compose -f infra/docker-compose.dev.yml up -d
+
+# 2) 백엔드 (http://127.0.0.1:8010)
+cd backend
+uv sync
+uv run python manage.py migrate
+uv run python manage.py seed_demo          # 합성 데이터: 메뉴 41개, 샘플 페이지·게시글, 관리 계정
+uv run python manage.py runserver 8010
+
+# 3) 프런트 (http://localhost:3010, 관리자 CMS 는 /cms)
+cd frontend
+npm ci
+npm run dev
+```
+
+## 검증
+
+```bash
+cd backend && uv run ruff check . && uv run mypy . && uv run pytest
+cd frontend && npm run lint && npm run typecheck && npm run build
+```

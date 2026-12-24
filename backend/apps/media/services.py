@@ -12,17 +12,24 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import uuid
 from collections.abc import Iterable
 from typing import Any
 from urllib.parse import quote
 
+from django.core.files.base import File
+from django.core.files.storage import default_storage
+from django.db import transaction
 from django.db.models import F, Q
+from django.utils import timezone
 
 from apps.core.sanitize import INTERNAL_FILE_PREFIX
 
+from . import scanning
 from .models import MediaAsset
+from .validation import validate_upload
 
 _FILE_URL_RE = re.compile(re.escape(INTERNAL_FILE_PREFIX) + r"([0-9a-fA-F-]{36})")
 #: 사이트 설정에서 에셋을 가리키는 (설정 key, 값 필드) 목록.
@@ -233,3 +240,62 @@ def visible_assets_for(user: Any) -> Any:
     if can_upload_media(user):
         return queryset.filter(created_by=user)
     return queryset.none()
+
+
+def store_upload(uploaded_file: File, *, actor: Any, alt_text: str = "", visibility: str = "public") -> MediaAsset:
+    """검증 → 악성 코드 검사 훅 → 해시 → 저장 → 행 생성. DB 저장에 실패하면 파일을 지운다."""
+    validated = validate_upload(uploaded_file)
+    scanning.scan_upload(uploaded_file, validated)
+
+    digest = hashlib.sha256()
+    size = 0
+    for chunk in uploaded_file.chunks():
+        digest.update(chunk)
+        size += len(chunk)
+    uploaded_file.seek(0)
+
+    # 저장 키는 서버가 만든다. 사용자가 준 이름은 어떤 부분도 들어가지 않는다(확장자는 허용 목록 값).
+    key = f"{timezone.localdate():%Y/%m}/{uuid.uuid4()}{validated.ext}"
+    storage_key = default_storage.save(key, uploaded_file)
+    try:
+        with transaction.atomic():
+            return MediaAsset.objects.create(
+                storage_key=storage_key,
+                original_filename=validated.safe_filename,
+                mime=validated.mime,
+                size=size,
+                sha256=digest.hexdigest(),
+                kind=validated.kind,
+                visibility=visibility,
+                width=validated.width,
+                height=validated.height,
+                alt_text=alt_text,
+                created_by=actor,
+            )
+    except Exception:
+        default_storage.delete(storage_key)
+        raise
+
+
+def open_asset(asset: MediaAsset) -> File:
+    """저장소에서 바이트를 연다. 파일이 없으면 FileNotFoundError."""
+    if not default_storage.exists(asset.storage_key):
+        raise FileNotFoundError(f"asset {asset.id} 의 저장 파일이 없습니다.")
+    return default_storage.open(asset.storage_key, "rb")
+
+
+def can_download_asset(user: Any, asset: MediaAsset) -> bool:
+    """관리 다운로드: media.manage, 업로더, 또는 이 파일을 참조하는 콘텐츠의 편집·게시 권한자."""
+    from apps.accounts.permissions import can_page, can_post, has_cap, is_staff_user
+    from apps.boards.models import PostAttachment
+    from apps.cms.models import PageAssetRef
+
+    if not is_staff_user(user):
+        return False
+    if has_cap(user, "media.manage") or asset.created_by_id == user.pk:
+        return True
+    page_ids = set(PageAssetRef.objects.filter(asset=asset).values_list("revision__page_id", flat=True))
+    if any(can_page(user, action, page_id) for page_id in page_ids for action in ("page.edit", "page.publish")):
+        return True
+    refs = PostAttachment.objects.filter(asset=asset).select_related("revision__post")
+    return any(can_post(user, action, ref.revision.post) for ref in refs for action in ("post.edit", "post.publish"))

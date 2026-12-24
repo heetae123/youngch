@@ -28,7 +28,17 @@ def test_sanitize_allows_only_internal_or_https_images() -> None:
 
 @pytest.mark.parametrize(
     ("value", "ok"),
-    [("/about", True), ("https://a.kr/x", True), ("//evil.kr", False), ("javascript:alert(1)", False), ("", False)],
+    [
+        ("/about", True),
+        ("https://a.kr/x", True),
+        ("mailto:a@b.kr", True),
+        ("//evil.kr", False),
+        ("/\\evil.kr", False),
+        ("/\t/evil.kr", False),
+        ("/ok path", False),
+        ("javascript:alert(1)", False),
+        ("", False),
+    ],
 )
 def test_is_safe_link(value: str, ok: bool) -> None:
     assert is_safe_link(value) is ok
@@ -82,3 +92,13 @@ def test_board_scoped_grant_only_covers_that_board(make_user, roles) -> None:  #
     assert perms.can_post(dept, "post.edit", mine)
     assert not perms.can_post(dept, "post.edit", theirs)  # scope=own
     assert perms.can_upload_media(dept) and not perms.can_upload_media(other)
+
+
+@pytest.mark.parametrize(
+    ("value", "ok"),
+    [("/news/notice", True), ("//evil.kr", False), ("/\\evil.kr", False), ("https://evil.kr", False), ("/a\nb", False)],
+)
+def test_is_internal_path(value: str, ok: bool) -> None:
+    from apps.seo.paths import is_internal_path
+
+    assert is_internal_path(value) is ok

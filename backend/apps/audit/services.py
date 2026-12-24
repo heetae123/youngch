@@ -2,19 +2,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from django.http import HttpRequest
-
 from apps.core.middleware import get_request_id
+from apps.core.net import client_ip
 
 from .models import AuditLog
 
 _SENSITIVE_KEYS = {"password", "new_password", "old_password", "token", "secret", "body"}
-
-
-def _client_ip(request: HttpRequest | None) -> str | None:
-    if request is None:
-        return None
-    return request.META.get("REMOTE_ADDR") or None
 
 
 def _scrub(value: Any) -> Any:
@@ -56,5 +49,5 @@ def record(
         resource_label=label[:255],
         summary=_scrub(summary or {}),
         request_id=get_request_id(),
-        ip_address=_client_ip(http_request),
+        ip_address=client_ip(http_request),
     )

@@ -6,10 +6,17 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+REPO_ROOT = BASE_DIR.parent
+
+# 이관 도구 패키지(migration/ych_migration)를 import 할 수 있게 한다(하위계획서 P03 저장소 구조).
+_MIGRATION_DIR = str(REPO_ROOT / "migration")
+if _MIGRATION_DIR not in sys.path:
+    sys.path.insert(0, _MIGRATION_DIR)
 
 
 def env(name: str, default: str | None = None) -> str:
@@ -160,6 +167,8 @@ if ENVIRONMENT != "dev":
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_HSTS_SECONDS = int(env("DJANGO_HSTS_SECONDS", "3600"))
 
+NUM_PROXIES = int(env("YCH_NUM_PROXIES", "1"))
+
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
 REST_FRAMEWORK = {
@@ -179,6 +188,10 @@ REST_FRAMEWORK = {
         "public_search": "60/min",
     },
     "TEST_REQUEST_DEFAULT_FORMAT": "json",
+    # 신뢰하는 프록시 단수. 요청 제한(throttle)과 감사 기록의 IP 는 X-Forwarded-For 의 뒤에서 N번째 값을 쓴다.
+    # DEV: 브라우저 → Next.js(/api 프록시) → Django = 1. 운영에서 앞단 프록시가 더 있으면 그 수만큼 올린다.
+    # 0 이면 X-Forwarded-For 를 믿지 않고 접속 주소(REMOTE_ADDR)만 쓴다.
+    "NUM_PROXIES": NUM_PROXIES,
 }
 
 SPECTACULAR_SETTINGS = {
