@@ -199,3 +199,37 @@ def usage(asset: MediaAsset) -> list[dict[str, Any]]:
 
 def is_in_use(asset: MediaAsset) -> bool:
     return bool(usage(asset))
+
+
+def admin_asset_dict(asset: MediaAsset, *, with_usage: bool = False) -> dict[str, Any]:
+    """관리 API 에 싣는 에셋 표현(AdminAsset). 저장 키는 노출하지 않는다."""
+    data = asset_public_dict(asset)
+    creator = asset.created_by
+    data.update(
+        {
+            "visibility": asset.visibility,
+            "sha256": asset.sha256,
+            "created_at": asset.created_at.isoformat(),
+            "created_by": {"id": creator.pk, "name": creator.label} if creator else None,
+            "admin_url": f"/api/v1/admin/media/{asset.id}/download",
+            "in_use": is_in_use(asset),
+        }
+    )
+    if with_usage:
+        data["usage"] = usage(asset)
+    return data
+
+
+def visible_assets_for(user: Any) -> Any:
+    """관리 화면에서 이 계정이 볼(첨부로 쓸) 수 있는 에셋 queryset.
+
+    전역 media.manage / media.upload → 전체, 그 외(부서 편집자) → 본인 업로드만.
+    """
+    from apps.accounts.permissions import can_upload_media, has_cap
+
+    queryset = MediaAsset.objects.filter(deleted_at__isnull=True).select_related("created_by")
+    if has_cap(user, "media.manage") or has_cap(user, "media.upload"):
+        return queryset
+    if can_upload_media(user):
+        return queryset.filter(created_by=user)
+    return queryset.none()
