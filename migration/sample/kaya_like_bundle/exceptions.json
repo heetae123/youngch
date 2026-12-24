@@ -1,0 +1,39 @@
+{
+  "exceptions": [
+    {
+      "entity_type": "board",
+      "legacy_id": "40",
+      "code": "unmapped_board",
+      "reason": "샘플: 대상 게시판 결정 전",
+      "approved_by": "[샘플] 인수 담당자"
+    },
+    {
+      "entity_type": "post",
+      "legacy_id": "1004",
+      "code": "file_missing",
+      "reason": "샘플: 원본 분실",
+      "approved_by": "[샘플] 인수 담당자"
+    },
+    {
+      "entity_type": "post",
+      "legacy_id": "1005",
+      "code": "file_checksum_mismatch",
+      "reason": "샘플: 재추출 대기",
+      "approved_by": "[샘플] 인수 담당자"
+    },
+    {
+      "entity_type": "post",
+      "legacy_id": "1006",
+      "code": "file_rejected",
+      "reason": "샘플: 실행 파일은 옮기지 않음",
+      "approved_by": "[샘플] 인수 담당자"
+    },
+    {
+      "entity_type": "post",
+      "legacy_id": "1007",
+      "code": "duplicate_legacy_id",
+      "reason": "샘플: 원본 확인 대기",
+      "approved_by": "[샘플] 인수 담당자"
+    }
+  ]
+}

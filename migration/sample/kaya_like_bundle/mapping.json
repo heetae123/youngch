@@ -1,0 +1,14 @@
+{
+  "note": "샘플용 승인 매핑. slug 는 신규 사이트에 미리 있어야 한다.",
+  "boards": {
+    "10": {
+      "slug": "sample-notice"
+    },
+    "20": {
+      "slug": "sample-video"
+    },
+    "30": {
+      "slug": "sample-members"
+    }
+  }
+}

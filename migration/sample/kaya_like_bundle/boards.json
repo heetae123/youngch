@@ -1,0 +1,30 @@
+[
+  {
+    "id": "10",
+    "name": "[샘플] 공지",
+    "kind": "notice",
+    "public": true,
+    "group": "1"
+  },
+  {
+    "id": "20",
+    "name": "[샘플] 영상",
+    "kind": "video",
+    "public": true,
+    "group": "1"
+  },
+  {
+    "id": "30",
+    "name": "[샘플] 회원 전용",
+    "kind": "members",
+    "public": false,
+    "group": "2"
+  },
+  {
+    "id": "40",
+    "name": "[샘플] 매핑 미정",
+    "kind": "etc",
+    "public": true,
+    "group": "2"
+  }
+]

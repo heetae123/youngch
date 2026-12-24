@@ -1,0 +1,2 @@
+# 샘플 번들의 해시가 manifest 와 맞아야 하므로 줄바꿈을 바꾸지 않는다.
+kaya_like_bundle/** -text

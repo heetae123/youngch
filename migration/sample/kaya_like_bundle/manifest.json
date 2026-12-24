@@ -1,0 +1,17 @@
+{
+  "format": "sample_json",
+  "note": "합성 데이터. 실제 카야 스키마가 아니다.",
+  "source_system": "kaya",
+  "extracted_at": "2026-01-02T09:00:00+09:00",
+  "legacy_hosts": [
+    "legacy.example.invalid"
+  ],
+  "counts": {
+    "boards": 4,
+    "posts": 13,
+    "files": 6
+  },
+  "deleted": {
+    "post": []
+  }
+}
