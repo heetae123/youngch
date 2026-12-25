@@ -72,11 +72,13 @@
 
 | 환경 | DB | 데이터 | 색인 |
 |---|---|---|---|
-| DEV | 로컬 Docker PostgreSQL(`infra/docker-compose.dev.yml`) | 합성 seed만 | 차단 |
+| DEV | 로컬 PostgreSQL 17(직접 설치 또는 `infra/docker-compose.dev.yml`) | 합성 seed만 | 차단 |
 | STAGING | 별도 DB·저장소 | 승인된 경우에만 최소한의 실제 자료 | 인증 + 차단 |
 | PROD | 별도 DB·비밀·저장소 | 운영 데이터 | 허용(공개 콘텐츠만) |
 
 환경 구분은 환경 변수(`YCH_ENV` 등)로만 한다. `dev` 외 환경에서는 `DJANGO_SECRET_KEY` 미설정 시 기동하지 않는다. 운영 호스팅·RPO/RTO는 P11 승인 대기(D12).
+
+Docker는 필수가 아니다. 애플리케이션은 `DATABASE_URL`로 PostgreSQL에 접속할 뿐이고, 저장소의 Docker 파일은 개발용 DB를 쉽게 띄우는 용도 하나다. 운영은 Docker 없이 Django·Next.js·PostgreSQL을 서버에 직접 설치하는 구성을 기본 후보로 둔다. 최종 선택은 P11에서 한다.
 
 ## ADR-010 공개 화면은 요청마다 서버 렌더링 (캐시 없음)
 

@@ -9,7 +9,7 @@
 |---|---|---|
 | 설정 주입 | 코드 기본값 | 환경 변수(비밀 저장소). `.env.example` 참고 |
 | `DJANGO_SECRET_KEY` | 개발용 기본값 | 필수. 없으면 기동하지 않는다 |
-| DB | `infra/docker-compose.dev.yml` | 환경별 별도 DB·계정 |
+| DB | 로컬 PostgreSQL 17(직접 설치 또는 Docker) | 환경별 별도 DB·계정 |
 | 검색 색인 | 차단 | PROD에서만 `NEXT_PUBLIC_ALLOW_INDEXING=true` |
 | `/django-admin/` | 켜짐(최고 관리자만) | 꺼짐 |
 | `YCH_NUM_PROXIES` | 0 | edge proxy 뒤에서 1 |
