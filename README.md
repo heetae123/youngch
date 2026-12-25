@@ -147,7 +147,7 @@ npm ci
 npm run dev
 ```
 
-`seed_demo`는 관리 계정 `admin`·`manager`·`youth`를 만들고 무작위 비밀번호를 한 번 보여 준다. 원하는 값이 있으면 `--password`나 환경 변수 `YCH_SEED_PASSWORD`로 정한다. 운영 환경에서는 실행되지 않는다.
+`seed_demo`는 관리 계정 `admin`·`manager`·`youth`를 만들고 무작위 비밀번호를 한 번 보여 준다. 원하는 값이 있으면 `--password`나 환경 변수 `YCH_SEED_PASSWORD`로 정한다. 비밀번호를 잊었으면 `seed_demo --reset-users --yes`로 계정을 다시 만든다. 운영 환경에서는 실행되지 않는다.
 
 ### 서버에서
 

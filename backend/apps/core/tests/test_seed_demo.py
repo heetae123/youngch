@@ -173,6 +173,18 @@ def test_second_run_creates_nothing(seeded: str) -> None:
     assert rows[1:] and all(created == "0" for _, created, _ in rows[1:])
 
 
+def test_lost_password_can_be_replaced(seeded: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """이미 있는 계정의 비밀번호는 보여 줄 수 없으므로, 다시 만드는 방법을 알려 주고 그 방법이 실제로 되어야 한다."""
+    assert "--reset-users" not in seeded
+    assert "manage.py seed_demo --reset-users --yes" in _seed()
+
+    monkeypatch.delenv("YCH_SEED_PASSWORD", raising=False)
+    out = StringIO()
+    call_command("seed_demo", reset_users=True, yes=True, stdout=out)
+    shown = out.getvalue().split("표시): ")[1].split()[0]
+    assert User.objects.get(username="admin").check_password(shown)
+
+
 def test_reset_rebuilds_same_content_and_delegation(seeded: str) -> None:
     before = _counts()
     admin_id = User.objects.get(username="admin").pk

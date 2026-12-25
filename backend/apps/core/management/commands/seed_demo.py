@@ -66,6 +66,11 @@ class Command(BaseCommand):
         self._report(seeder)
         if not given and seeder.created["계정"]:
             self.stdout.write(f"새 계정 비밀번호(이번 한 번만 표시): {password}")
+        if seeder.existing["계정"]:
+            self.stdout.write(
+                "이미 있던 계정의 비밀번호는 그대로입니다. 잊었으면 계정을 다시 만드세요: "
+                "manage.py seed_demo --reset-users --yes"
+            )
 
     def _report(self, seeder: Seeder) -> None:
         self.stdout.write("항목 | 생성 | 이미 있음")
