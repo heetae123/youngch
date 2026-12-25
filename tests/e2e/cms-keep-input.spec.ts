@@ -75,6 +75,8 @@ test("저장한 뒤에는 묻지 않고 뒤로 간다", async ({ page }) => {
 test("새 글을 저장하고 이어서 고친 뒤 뒤로 가면 빈 작성 화면이 아니라 목록이 나온다", async ({ page }) => {
   await page.goto(`/cms/posts?q=${RUN}`);
   await page.getByRole("link", { name: "새 글 쓰기" }).first().click();
+  // 목록에도 "게시판" 고르기가 있다. 작성 화면이 뜨기 전에 고르면 목록의 필터를 바꾸게 된다.
+  await expect(page.getByRole("heading", { name: "새 글 쓰기" })).toBeVisible();
   await page.getByRole("combobox", { name: "게시판" }).selectOption({ label: "공지사항" });
   await titleBox(page).fill(`새 글 뒤로 가기 ${RUN}`);
   await page.getByRole("button", { name: "초안 저장" }).click();

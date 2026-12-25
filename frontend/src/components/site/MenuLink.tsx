@@ -25,7 +25,8 @@ export function MenuLink({ node, current, className = "", oneLine = false, onNav
       reload={node.restricted}
       aria-current={active ? "page" : undefined}
       onClick={onNavigate}
-      className={`tap flex items-center gap-2 rounded-lg px-3 py-2 leading-snug hover:bg-soft ${active ? "bg-soft font-bold text-primary" : "text-ink"} ${className}`}
+      // 지금 화면은 색을 채워 표시한다. 마우스가 올라간 항목(옅은 배경)과 헷갈려 두 개가 선택된 것처럼 보이면 안 된다.
+      className={`tap flex items-center gap-2 rounded-lg px-3 py-2 leading-snug ${active ? "bg-primary font-bold text-white hover:bg-primary-strong" : "text-ink hover:bg-soft"} ${className}`}
     >
       <span className={oneLine ? "truncate" : "min-w-0"} title={oneLine ? node.label : undefined}>
         {node.label}

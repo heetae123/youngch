@@ -46,7 +46,7 @@ def _intro(subject: str) -> Block:
     return text(
         f"<p>{subject} 소개 글이 들어갈 자리입니다. (샘플)</p>"
         "<ul><li>모임 시간: 00:00 (샘플)</li><li>모임 장소: (장소를 입력해 주세요)</li></ul>",
-        heading=f"{subject} 안내",
+        heading="모임 안내",
     )
 
 
@@ -122,7 +122,7 @@ def _greeting(refs: Refs) -> list[Block]:
 
 def _vision(refs: Refs) -> list[Block]:
     return [
-        text("<p>(샘플) 교회의 비전 문장을 입력해 주세요.</p>", heading="교회 비전", align="center"),
+        text("<p>(샘플) 교회의 비전 문장을 입력해 주세요.</p>", align="center"),
         block(
             "columns",
             gap="lg",
@@ -139,7 +139,6 @@ def _history(refs: Refs) -> list[Block]:
     return [
         block(
             "history",
-            heading="교회 연혁 (샘플)",
             order="asc",
             items=[
                 {"year": 2001, "month": 1, "text": "(샘플 연도) 설립 내용을 입력해 주세요."},
@@ -184,7 +183,7 @@ def _praise(refs: Refs) -> list[Block]:
 
 
 def _location(refs: Refs) -> list[Block]:
-    return [text("<p>교회로 오시는 길을 안내합니다. (샘플)</p>", heading="오시는 길"), _map()]
+    return [text("<p>교회로 오시는 길을 안내합니다. (샘플)</p>"), _map()]
 
 
 def _worship_guide(refs: Refs) -> list[Block]:

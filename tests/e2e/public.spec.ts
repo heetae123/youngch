@@ -119,6 +119,43 @@ test.describe("방문자 화면이 설정·주소를 그대로 따른다", () =>
     }
   });
 
+  test("펼친 메뉴는 누른 메뉴 바로 아래, 화면 안에 나온다", async ({ page }) => {
+    for (const width of [1024, 1440]) {
+      await page.setViewportSize({ width, height: 760 });
+      await page.goto("/");
+      const buttons = page.getByRole("navigation", { name: "주 메뉴" }).locator("button[data-menu]");
+      await expect(buttons.first()).toBeVisible();
+      for (const button of await buttons.all()) {
+        await button.click();
+        await expect(button).toHaveAttribute("aria-expanded", "true");
+        const trigger = (await button.boundingBox())!;
+        // 펼친 칸이 아니라 안의 항목을 잰다. 칸만 넓고 항목이 멀리 몰려 있으면 안 된다.
+        const items = await page.locator(`#${await button.getAttribute("aria-controls")} a`).evaluateAll((links) => {
+          const boxes = links.map((link) => link.getBoundingClientRect());
+          return { left: Math.min(...boxes.map((box) => box.left)), right: Math.max(...boxes.map((box) => box.right)) };
+        });
+        const where = `${width}px ${await button.innerText()}`;
+        expect(items.left, where).toBeGreaterThanOrEqual(0);
+        expect(items.right, where).toBeLessThanOrEqual(width);
+        expect(items.left, where).toBeLessThanOrEqual(trigger.x + trigger.width);
+        expect(items.right, where).toBeGreaterThanOrEqual(trigger.x);
+        await page.keyboard.press("Escape");
+        await expect(button).toHaveAttribute("aria-expanded", "false");
+      }
+    }
+  });
+
+  test("옆 메뉴에서 지금 화면 표시는 마우스가 올라간 항목과 구별된다", async ({ page }) => {
+    await page.goto("/about/location");
+    const side = page.getByRole("complementary").getByRole("navigation");
+    const current = side.locator("a[aria-current=page]");
+    await expect(current).toHaveCount(1);
+    const other = side.locator("a:not([aria-current])").first();
+    await other.hover();
+    const background = (link: typeof current) => link.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await background(other)).not.toBe(await background(current));
+  });
+
   test("게시글을 읽는 동안에도 머리말에 현재 대메뉴가 표시된다", async ({ page }) => {
     const data = await (await anon.get(`${API_URL}/api/v1/public/boards/notice/posts?page_size=1`)).json();
     const menus = await (await anon.get(`${API_URL}/api/v1/public/menus`)).json();
