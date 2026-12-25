@@ -60,7 +60,7 @@ export function SubPage({
   children: React.ReactNode;
 }) {
   const trail = findTrail(menus, path);
-  const top = trail.length > 1 ? trail[0] : null;
+  const top = trail[0]?.children.length ? trail[0] : null;
   const crumbs = trail.length > 0 ? trail : null;
   const crumbLink = "tap inline-flex items-center justify-center rounded underline-offset-4 hover:underline";
   return (
@@ -70,7 +70,7 @@ export function SubPage({
           <nav aria-label="현재 위치">
             <ol className="flex flex-wrap items-center gap-x-1 text-base">
               <li>
-                <SiteLink href="/" className={`${crumbLink} -ml-3.5`}>
+                <SiteLink href="/" className={`${crumbLink} -mx-3.5`}>
                   홈
                 </SiteLink>
               </li>

@@ -17,17 +17,17 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
         본문 바로가기
       </a>
       <header className="sticky top-0 z-40 border-b border-line bg-surface">
-        <div className="container-page flex h-16 items-center justify-between gap-3 lg:h-20">
-          <Link href="/" prefetch={false} className="tap flex min-w-0 items-center gap-2" aria-label={`${name} 홈`}>
+        <div className="container-page flex min-h-16 items-center justify-between gap-3 lg:min-h-20">
+          <Link href="/" prefetch={false} className="tap flex min-w-0 items-center gap-2 lg:max-w-xs lg:shrink-0" aria-label={`${name} 홈`}>
             {logo ? (
               <img src={logo.url} alt={logo.alt || name} width={logo.width ?? undefined} height={logo.height ?? undefined} className="h-10 w-auto max-w-[12rem] object-contain lg:h-12" />
             ) : (
               <span className="truncate font-heading text-2xl font-bold text-primary lg:text-[1.7rem]">{name}</span>
             )}
           </Link>
-          <div className="flex h-full items-center gap-1">
+          <div className="flex min-w-0 shrink-0 items-center gap-1 self-stretch lg:shrink">
             <DesktopNav items={menus} />
-            <Link href="/search" prefetch={false} className="tap inline-flex flex-col items-center justify-center rounded-lg px-2 text-ink hover:bg-soft">
+            <Link href="/search" prefetch={false} className="tap inline-flex shrink-0 flex-col items-center justify-center rounded-lg px-2 text-ink hover:bg-soft">
               <Search className="size-6 lg:size-5" aria-hidden />
               <span className="text-xs font-medium leading-tight">검색</span>
             </Link>

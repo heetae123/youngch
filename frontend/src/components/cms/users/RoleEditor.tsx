@@ -2,7 +2,7 @@
 
 import { Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { FormEvent } from "react";
 
 import { CmsPageHeader } from "@/components/cms/CmsShell";
@@ -16,6 +16,7 @@ import { adminApi } from "@/lib/api/client";
 import type { AdminRole, CapabilityCatalog } from "@/lib/api/types";
 import { CAPABILITY_GROUPS, CAPABILITY_HELP, GRANT_ACTION_LABEL, GRANT_SCOPE_LABEL } from "@/lib/copy";
 import { hasCap, useSession } from "@/lib/cms/session";
+import { useLeaveGuard } from "@/lib/cms/useLeaveGuard";
 
 import { loadNames } from "./RolesTab";
 import { roleSummary } from "./roleSummary";
@@ -42,12 +43,7 @@ function Form({ role, catalog, extra }: { role: AdminRole | null; catalog: Capab
   const fixedCaps = role?.code === "sysadmin";
   const dirty = !saved && JSON.stringify(draft) !== JSON.stringify(initial);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  useLeaveGuard(dirty);
 
   const change = (patch: Partial<Draft>) => {
     setDraft((current) => ({ ...current, ...patch }));
@@ -204,7 +200,7 @@ function Form({ role, catalog, extra }: { role: AdminRole | null; catalog: Capab
                   {extra.names.pages.has(row.page_id) ? null : <option value={row.page_id}>페이지 {row.page_id}번</option>}
                   {extra.pages.map((page) => (
                     <option key={page.id} value={page.id}>
-                      {distinctName(page.title, page.path, extra.pages.map((item) => item.title))}
+                      {distinctName(page.title, page.is_home ? "/" : page.path, extra.pages.map((item) => item.title))}
                     </option>
                   ))}
                 </SelectField>

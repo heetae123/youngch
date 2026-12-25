@@ -7,37 +7,28 @@ import type { FormEvent } from "react";
 import { Cell, fieldMessages, ListHeader, Loadable, Note, plainError, useLoad } from "@/components/cms/ops/shared";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClass } from "@/components/ui/Button";
+import { pathProblem } from "@/components/cms/pages/paths";
 import { ConfirmDialog, Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/Feedback";
 import { SelectField, TextField } from "@/components/ui/Field";
 import { Pagination } from "@/components/ui/Pagination";
 import { useToast } from "@/components/ui/Toast";
-import { adminApi } from "@/lib/api/client";
+import { adminApi, ApiError } from "@/lib/api/client";
 import type { AdminRoute, Paginated } from "@/lib/api/types";
+import { useSession } from "@/lib/cms/session";
 
 const COLUMNS = "xl:grid-cols-[minmax(0,2.4fr)_minmax(0,1.2fr)_7rem_15rem]";
 const TARGET_LABEL = { page: "페이지", board: "게시판" } as const;
-const RESERVED = ["/api", "/cms", "/board", "/django-admin", "/_next", "/static", "/search", "/preview", "/sitemap.xml", "/robots.txt", "/favicon.ico"];
-
-/** 서버와 같은 규칙을 미리 알려 준다(최종 판단은 서버). */
-function pathProblem(value: string): string | null {
-  if (!value) return null;
-  if (!value.startsWith("/")) return "주소는 / 로 시작해야 합니다.";
-  if (value === "/") return "/ 하나만 있는 주소는 홈 화면 전용입니다.";
-  if (/[A-Z]/.test(value)) return "영문은 소문자만 쓸 수 있습니다.";
-  if (!/^(\/[a-z0-9가-힣][a-z0-9가-힣\-_]*)+$/.test(value)) return "영문 소문자, 숫자, 한글, - 와 _ 만 쓸 수 있습니다. 띄어쓰기는 - 로 바꿔 주세요.";
-  if (/\/\d+$/.test(value)) return "마지막 부분이 숫자만으로 끝날 수 없습니다(게시글 주소와 겹칩니다).";
-  if (RESERVED.some((prefix) => value === prefix || value.startsWith(`${prefix}/`))) return "이 주소는 홈페이지 시스템이 사용합니다. 다른 주소를 골라 주세요.";
-  return null;
-}
 
 function ChangeDialog({ route, onClose, onSaved }: { route: AdminRoute; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
+  const { config } = useSession();
   const [path, setPath] = useState(route.path);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const value = path.trim().replace(/(.)\/+$/, "$1");
-  const problem = pathProblem(value);
+  // 서버와 같은 규칙을 미리 알려 준다(최종 판단은 서버).
+  const problem = value ? pathProblem(value, config.reserved_prefixes) : null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -103,18 +94,26 @@ export function RoutesTab() {
   const [removing, setRemoving] = useState<AdminRoute | null>(null);
   const [disabling, setDisabling] = useState<AdminRoute | null>(null);
   const [busy, setBusy] = useState(false);
-  const state = useLoad(`routes:${query.q}:${query.type}:${query.page}`, () =>
-    adminApi.get<Paginated<AdminRoute>>("/routes", { q: query.q, target_type: query.type, page: query.page }),
-  );
+  const state = useLoad(`routes:${query.q}:${query.type}:${query.page}`, async () => {
+    try {
+      return await adminApi.get<Paginated<AdminRoute>>("/routes", { q: query.q, target_type: query.type, page: query.page });
+    } catch (error) {
+      // 그 쪽이 없어졌으면(서버는 404) 오류 화면 대신 첫 쪽을 보여 준다.
+      if (query.page > 1 && error instanceof ApiError && error.status === 404) setQuery((old) => ({ ...old, page: 1 }));
+      throw error;
+    }
+  });
 
-  const run = async (action: () => Promise<unknown>, message: string) => {
+  const run = async (action: () => Promise<unknown>, message: string, removes = false) => {
     setBusy(true);
     try {
       await action();
       toast.success(message);
       setRemoving(null);
       setDisabling(null);
-      state.reload();
+      // 마지막 쪽의 마지막 주소를 지우면 앞쪽으로.
+      if (removes && query.page > 1 && state.data?.results.length === 1) setQuery({ ...query, page: query.page - 1 });
+      else state.reload();
     } catch (error) {
       toast.error(plainError(error));
     } finally {
@@ -152,7 +151,11 @@ export function RoutesTab() {
       <Loadable state={state}>
         {(data) =>
           data.results.length === 0 ? (
-            <EmptyState title="찾는 주소가 없습니다" description="검색어를 지우거나 종류를 '전체'로 바꿔 보세요." />
+            query.q || query.type ? (
+              <EmptyState title="찾는 주소가 없습니다" description="검색어를 지우거나 종류를 '전체'로 바꿔 보세요." />
+            ) : (
+              <EmptyState title="아직 주소가 없습니다" description="페이지나 게시판을 만들면 그 주소가 여기에 나타납니다." />
+            )
           ) : (
             <>
               <p className="text-sm text-muted">주소 {data.count}개</p>
@@ -226,7 +229,7 @@ export function RoutesTab() {
         title="옛 주소 삭제"
         confirmLabel="삭제하기"
         onClose={() => setRemoving(null)}
-        onConfirm={() => removing && void run(() => adminApi.delete(`/routes/${removing.id}`), "옛 주소를 삭제했습니다.")}
+        onConfirm={() => removing && void run(() => adminApi.delete(`/routes/${removing.id}`), "옛 주소를 삭제했습니다.", true)}
         message={
           <>
             <p className="break-all font-semibold">{removing?.path}</p>

@@ -198,7 +198,8 @@ export interface PostSummary {
   excerpt: string;
   cover: Asset | null;
   attachment_count: number;
-  view_count: number;
+  /** 게시판 설정에서 조회수를 숨기면 null */
+  view_count: number | null;
   sermon: Sermon | null;
 }
 
@@ -229,6 +230,18 @@ export interface SearchResult {
 
 export interface SitemapData {
   urls: { path: string; lastmod: string | null }[];
+}
+
+// ---- 관리: 화면 공통값 --------------------------------------------------
+/** GET /admin/config. 서버가 정하는 한도·규칙. 화면에 같은 값을 따로 적지 않는다. */
+export interface CmsConfig {
+  /** 사이트 설정의 교회 이름 */
+  site_name: string;
+  upload: { max_bytes: number; extensions: Record<AssetKind, string[]> };
+  menu_max_depth: number;
+  password_min_length: number;
+  /** 새 주소로 쓸 수 없는 앞부분. 예: /cms */
+  reserved_prefixes: string[];
 }
 
 // ---- 관리: 인증·계정 ----------------------------------------------------
@@ -288,6 +301,13 @@ export interface AuditEntry {
   request_id: string;
 }
 
+/** 변경 이력에 한 번이라도 나온 계정(GET /admin/audit/actors). */
+export interface AuditActor {
+  id: number;
+  name: string;
+  username: string;
+}
+
 export interface Dashboard {
   counts: { pages: number; boards: number; posts: number; media: number };
   pending: { type: "page" | "post"; id: number; title: string; updated_at: string; updated_by: { id: number; name: string } | null }[];
@@ -310,6 +330,8 @@ export interface AdminSite {
 
 export interface AdminTheme {
   tokens: ThemeTokens;
+  /** 처음 디자인. 저장한 값이 없으면 tokens 와 같다. */
+  defaults: Required<ThemeTokens>;
   revision: number;
 }
 
@@ -362,6 +384,18 @@ export interface AdminPageListItem {
   has_unpublished_changes: boolean;
   can_edit: boolean;
   can_publish: boolean;
+  /** 사이트 설정에서 홈 화면으로 지정한 페이지인가(게시 여부와 무관). 방문자는 / 로 연다. */
+  is_home: boolean;
+}
+
+/** 고르기 목록용(GET /admin/pages/options). 연결할 페이지를 고르는 권한이 있으면 편집할 수 없는 페이지도 나온다. */
+export interface PageOption {
+  id: number;
+  title: string;
+  status: ContentStatus;
+  access: AccessLevel;
+  path: string | null;
+  is_home: boolean;
 }
 
 export interface RouteItem {
@@ -421,6 +455,17 @@ export interface AdminBoard {
   /** 공개 전환·운영 복귀를 할 수 있는가(board.manage + 전역 post.publish). */
   can_change_access: boolean;
   requirement_id: string;
+}
+
+/** 고르기 목록용(GET /admin/boards/options). */
+export interface BoardOption {
+  id: number;
+  slug: string;
+  name: string;
+  type: BoardType;
+  status: AdminBoard["status"];
+  access: AccessLevel;
+  path: string | null;
 }
 
 export type AttachmentRole = "file" | "image" | "cover" | "inline";
@@ -487,6 +532,7 @@ export interface AdminPostDetail extends Omit<AdminPostListItem, "board" | "titl
   deleted_at: string | null;
   board: { id: number; slug: string; name: string; type: BoardType; path: string | null };
   path: string | null;
+  can_delete: boolean;
   editing: {
     revision_id: number;
     version: number;

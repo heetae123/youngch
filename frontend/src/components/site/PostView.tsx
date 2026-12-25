@@ -39,7 +39,7 @@ export function PostView({ post }: { post: PublicPost }) {
         <p className="mt-2 flex flex-wrap gap-x-3 text-base text-muted">
           {post.author && <span>{post.author}</span>}
           {post.published_at && <time dateTime={post.published_at}>{formatDate(post.published_at)}</time>}
-          <span>조회 {post.view_count}</span>
+          {post.view_count !== null && <span>조회 {post.view_count}</span>}
         </p>
       </header>
 

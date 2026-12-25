@@ -75,6 +75,7 @@ function Editor({ initial, board, onReload }: { initial: AdminPostDetail; board?
 
   const fail = (error: unknown) => {
     setDialog(null);
+    setDate("");
     if (error instanceof ApiError && error.isConflict) {
       setConflict("ask");
       return;
@@ -89,6 +90,7 @@ function Editor({ initial, board, onReload }: { initial: AdminPostDetail; board?
   const putDraft = async (): Promise<AdminPostDetail | null> => {
     if (!form.title.trim()) {
       setDialog(null);
+      setDate("");
       setErrors({ title: "제목을 입력해 주세요." });
       toast.error("제목을 입력해 주세요.");
       return null;
@@ -190,7 +192,7 @@ function Editor({ initial, board, onReload }: { initial: AdminPostDetail; board?
 
   const nothingNew = post.status === "published" && !post.has_unpublished_changes && !dirty;
   const publishReason = !post.can_publish ? POST_COPY.noPublish : nothingNew ? "게시 중인 내용과 같아 새로 게시할 것이 없습니다." : "";
-  const canDelete = post.can_publish || (post.can_edit && !post.published && !post.published_at);
+  const canDelete = post.can_delete;
   const inline = post.editing.attachments.filter((row) => row.role === "inline").map((row) => row.asset);
   const working = busy !== null;
 
@@ -329,7 +331,10 @@ function Editor({ initial, board, onReload }: { initial: AdminPostDetail; board?
 
       <PublishDialog
         open={dialog === "publish"}
-        onClose={() => setDialog(null)}
+        onClose={() => {
+          setDialog(null);
+          setDate("");
+        }}
         onConfirm={() => void publish()}
         busy={busy === "publish"}
         date={date}
@@ -391,6 +396,7 @@ function Editor({ initial, board, onReload }: { initial: AdminPostDetail; board?
           canRestore={post.can_publish && !deleted && !blocked}
           busy={busy === "restore"}
           hasDraft={post.has_unpublished_changes || dirty}
+          live={post.status === "published"}
           onRestore={(revision) => void restore(revision)}
           onClose={() => setDialog(null)}
         />

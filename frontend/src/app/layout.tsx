@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Noto_Serif_KR } from "next/font/google";
 import localFont from "next/font/local";
+
+import { COPY } from "@/lib/copy";
+
 import "./globals.css";
 
 const pretendard = localFont({
@@ -17,17 +20,12 @@ const notoSerifKr = Noto_Serif_KR({
   display: "swap",
 });
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3010";
-
-export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
-  title: "영흥교회",
-};
+// 화면마다 관리자가 정한 이름으로 바뀐다. 여기 값은 그 전의 기본값이다.
+export const metadata: Metadata = { title: COPY.siteName };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#22405f",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

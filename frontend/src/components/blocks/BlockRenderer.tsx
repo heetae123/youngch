@@ -28,10 +28,10 @@ function inPeriod(block: PublicBlock, now: number): boolean {
   return !(start && Date.parse(start) > now) && !(end && Date.parse(end) < now);
 }
 
-/** 화면에 아무것도 그리지 않는 블록(빈 여백이 남지 않게 미리 거른다). */
+/** 화면에 아무것도 그리지 않는 블록(빈 여백이 남지 않게 미리 거른다). 주소가 없는 게시판은 눌러도 갈 곳이 없다. */
 function hidden(block: PublicBlock): boolean {
-  if (block.type === "board_latest") return !block.data?.board;
-  if (block.type === "gallery" && block.config.source === "board") return !block.data?.board;
+  if (block.type === "board_latest") return !block.data?.board?.path;
+  if (block.type === "gallery" && block.config.source === "board") return !block.data?.board?.path;
   return false;
 }
 

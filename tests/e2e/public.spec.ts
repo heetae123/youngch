@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { APIRequestContext, Page } from "@playwright/test";
 
-import { Admin, API_URL, visitor } from "./helpers";
+import { Admin, API_URL, boardBySlug, visitor } from "./helpers";
 
 // backend/apps/core/seed/posts.py 의 NOTICE_* 상수와 같아야 한다.
 const DRAFT_TITLE = "[샘플] 작성 중인 공지 (초안)";
@@ -90,6 +90,61 @@ test.describe("주소와 HTTP 상태", () => {
     }
     expect(wrong).toEqual([]);
     expect(all.filter((leaf) => leaf.restricted).length).toBeGreaterThan(0);
+  });
+});
+
+test.describe("방문자 화면이 설정·주소를 그대로 따른다", () => {
+  test("없는 쪽 번호로 들어와도 게시판 목록이 보인다", async ({ page }) => {
+    const response = await page.goto("/news/notice?page=999");
+    expect(response?.status()).toBe(200);
+    await expect(page).toHaveURL(/\/news\/notice$/);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("listitem").first()).toBeVisible();
+  });
+
+  test("검색 결과의 없는 쪽으로 들어오면 검색어를 지킨 채 첫 쪽을 보여 준다", async ({ page }) => {
+    const word = "예배 시간";
+    const board = page.getByRole("main");
+    await page.goto(`/news/notice?${new URLSearchParams({ q: word, page: "99" })}`);
+    await expect(page).toHaveURL((url) => url.searchParams.get("q") === word && !url.searchParams.has("page"));
+    await expect(board.getByRole("searchbox")).toHaveValue(word);
+    await expect(board.getByRole("link", { name: /예배 시간/ }).first()).toBeVisible();
+  });
+
+  test("안내 화면은 직접 열 수 없고 주소로 문구를 넣을 수 없다", async () => {
+    for (const path of ["/ych-status/restricted?title=%EC%9E%84%EC%9D%98%EB%AC%B8%EA%B5%AC", "/ych-status/gone", "/ych-status/not-found"]) {
+      const response = await anon.get(path, { maxRedirects: 0 });
+      expect(response.status(), path).toBe(404);
+      expect(await response.text(), path).not.toContain("임의문구");
+    }
+  });
+
+  test("게시글을 읽는 동안에도 머리말에 현재 대메뉴가 표시된다", async ({ page }) => {
+    const data = await (await anon.get(`${API_URL}/api/v1/public/boards/notice/posts?page_size=1`)).json();
+    const menus = await (await anon.get(`${API_URL}/api/v1/public/menus`)).json();
+    const top = menus.items.find((item: Menu) => leaves([item]).some((leaf) => leaf.href === "/news/notice"));
+    await page.goto(data.results[0].path);
+    const current = page.getByRole("navigation", { name: "주 메뉴" }).locator("button[aria-current=true]");
+    await expect(current).toHaveCount(1);
+    await expect(current).toHaveText(top.label);
+  });
+
+  test("조회수를 숨긴 게시판은 목록과 글 화면 모두에서 조회수를 보여 주지 않는다", async () => {
+    const admin = await Admin.as("admin");
+    try {
+      const board = await boardBySlug(admin, "notice");
+      const { settings } = await admin.ok("GET", `/boards/${board.id}`);
+      const post = (await (await anon.get(`${API_URL}/api/v1/public/boards/notice/posts?page_size=1`)).json()).results[0];
+      expect(await html(post.path)).toMatch(/조회 (<!-- -->)?\d/);
+      await admin.ok("PATCH", `/boards/${board.id}`, { settings: { ...settings, show_view_count: false } });
+      try {
+        for (const path of [post.path, "/news/notice"]) expect(await html(path), path).not.toMatch(/조회 (<!-- -->)?\d/);
+      } finally {
+        await admin.ok("PATCH", `/boards/${board.id}`, { settings });
+      }
+    } finally {
+      await admin.dispose();
+    }
   });
 });
 

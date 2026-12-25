@@ -19,7 +19,6 @@ import { ACCESS_LABEL, PAGE_COPY, STATUS_LABEL } from "@/lib/copy";
 import { formatDateTime } from "@/lib/format";
 
 import { friendlyError, humanize } from "./blockModel";
-import { fetchHomeSlug } from "./home";
 import { cleanPath, PATH_HINT, pathProblem, suggestSlug } from "./paths";
 
 export function PageList() {
@@ -28,14 +27,9 @@ export function PageList() {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState<{ q: string; status: ContentStatus | ""; page: number }>({ q: "", status: "", page: 1 });
   const [data, setData] = useState<Paginated<AdminPageListItem> | null>(null);
-  const [homeSlug, setHomeSlug] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [creating, setCreating] = useState(false);
-
-  useEffect(() => {
-    void fetchHomeSlug().then(setHomeSlug);
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -123,7 +117,7 @@ export function PageList() {
                       <AccessBadge access={page.access} />
                     </span>
                     <span className="flex flex-col text-sm text-muted sm:flex-row sm:justify-between sm:gap-4">
-                      <span className="min-w-0 break-all">{page.slug === homeSlug ? "/ (홈 화면)" : (page.path ?? "주소 없음")}</span>
+                      <span className="min-w-0 break-all">{page.is_home ? "/ (홈 화면)" : (page.path ?? "주소 없음")}</span>
                       <span className="shrink-0">마지막 수정 {formatDateTime(page.updated_at)}</span>
                     </span>
                   </span>
@@ -143,6 +137,7 @@ export function PageList() {
 
 function NewPageDialog({ onClose }: { onClose: () => void }) {
   const router = useRouter();
+  const { config } = useSession();
   const [title, setTitle] = useState("");
   const [path, setPath] = useState("/");
   const [slug, setSlug] = useState<string | null>(null);
@@ -154,7 +149,7 @@ function NewPageDialog({ onClose }: { onClose: () => void }) {
   // 직접 고치지 않았으면 주소·제목에서 만든다. 한글 제목뿐이면 시각으로 구분한다.
   const [fallback] = useState(() => `page-${Date.now().toString(36)}`);
   const effectiveSlug = slug ?? (suggestSlug(path, title) || fallback);
-  const problem = pathProblem(path);
+  const problem = pathProblem(path, config.reserved_prefixes);
 
   const submit = async () => {
     if (!title.trim() || problem) {

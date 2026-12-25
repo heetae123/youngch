@@ -8,9 +8,9 @@ import type { FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Feedback";
 import { TextField } from "@/components/ui/Field";
-import { adminApi, ApiError, errorMessage } from "@/lib/api/client";
+import { adminApi } from "@/lib/api/client";
 import type { Me } from "@/lib/api/types";
-import { COPY } from "@/lib/copy";
+import { signIn, signInError } from "@/lib/cms/login";
 
 /** 로그인 뒤 갈 곳. 같은 사이트의 /cms 아래 주소만 허용한다(열린 리디렉션 방지). */
 function safeNext(next: string | null): string {
@@ -21,15 +21,7 @@ function safeNext(next: string | null): string {
   return url.pathname + url.search + url.hash;
 }
 
-function loginError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.code === "invalid_credentials") return "아이디 또는 비밀번호가 올바르지 않습니다.";
-    if (error.status === 429) return `시도가 너무 많습니다. ${error.retryAfter ?? 60}초 뒤에 다시 해 주세요.`;
-  }
-  return errorMessage(error);
-}
-
-export function LoginForm() {
+export function LoginForm({ siteName }: { siteName: string }) {
   const router = useRouter();
   const next = useSearchParams().get("next");
   const [checking, setChecking] = useState(true);
@@ -62,10 +54,10 @@ export function LoginForm() {
     setBusy(true);
     setError(null);
     try {
-      await adminApi.post<Me>("/auth/login", { username: username.trim(), password });
+      await signIn(username.trim(), password);
       router.replace(safeNext(next));
     } catch (caught) {
-      setError(loginError(caught));
+      setError(signInError(caught));
       setBusy(false);
     }
   };
@@ -75,7 +67,7 @@ export function LoginForm() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-paper p-4 font-sans">
       <div className="w-full max-w-sm rounded-xl border border-line bg-surface p-6 shadow-sm">
-        <h1 className="font-sans text-2xl font-bold text-primary">{COPY.siteName} 관리</h1>
+        <h1 className="font-sans text-2xl font-bold text-primary">{siteName} 관리</h1>
         <p className="mt-1 text-muted">홈페이지를 관리하는 분만 로그인할 수 있습니다.</p>
         <form onSubmit={(event) => void submit(event)} className="mt-6 flex flex-col gap-4" noValidate>
           <TextField label="아이디" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={(event) => setUsername(event.target.value)} autoFocus />

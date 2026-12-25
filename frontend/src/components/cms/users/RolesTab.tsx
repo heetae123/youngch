@@ -10,14 +10,15 @@ import { Button, buttonClass } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
 import { adminApi, ApiError } from "@/lib/api/client";
-import type { AdminBoard, AdminPageListItem, AdminRole } from "@/lib/api/types";
+import type { AdminRole, BoardOption, PageOption } from "@/lib/api/types";
 
 import { roleSummary } from "./roleSummary";
 import type { Names } from "./roleSummary";
 import { accountError } from "./UserDialogs";
 
 export async function loadNames() {
-  const [boards, pages] = await Promise.all([adminApi.get<AdminBoard[]>("/boards"), fetchAll<AdminPageListItem>("/pages")]);
+  // 고르기 목록 전용 API. 계정 관리 권한만 있어도 전체 게시판·페이지 이름을 받는다.
+  const [boards, pages] = await Promise.all([adminApi.get<BoardOption[]>("/boards/options"), adminApi.get<PageOption[]>("/pages/options")]);
   const names: Names = {
     boards: new Map(boards.map((board) => [board.id, board.name])),
     pages: new Map(pages.map((page) => [page.id, page.title])),

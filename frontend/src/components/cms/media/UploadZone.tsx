@@ -8,13 +8,8 @@ import type { DragEvent, Ref } from "react";
 import { Button } from "@/components/ui/Button";
 import { adminApi, ApiError, errorMessage } from "@/lib/api/client";
 import type { AdminAsset } from "@/lib/api/types";
+import { useSession } from "@/lib/cms/session";
 import { formatBytes } from "@/lib/format";
-
-const ACCEPT = {
-  image: ".jpg,.jpeg,.png,.gif,.webp",
-  document: ".pdf,.hwp,.hwpx,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt",
-  all: ".jpg,.jpeg,.png,.gif,.webp,.pdf,.hwp,.hwpx,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip",
-};
 
 interface Item {
   key: number;
@@ -52,6 +47,10 @@ interface Props {
 export function UploadZone({ onUploaded, kind, inputRef, compact }: Props) {
   const [items, setItems] = useState<Item[]>([]);
   const [over, setOver] = useState(false);
+  // 올릴 수 있는 확장자와 용량은 서버가 정한다(GET /admin/config).
+  const { upload } = useSession().config;
+  const extensions = kind ? upload.extensions[kind] : Object.values(upload.extensions).flat();
+  const accept = extensions.map((extension) => `.${extension}`).join(",");
   const nextKey = useRef(1);
   // 여러 번 나눠 고른 파일도 한 번에 하나씩 올린다.
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -106,7 +105,7 @@ export function UploadZone({ onUploaded, kind, inputRef, compact }: Props) {
             ref={inputRef}
             type="file"
             multiple
-            accept={ACCEPT[kind ?? "all"]}
+            accept={accept}
             className="sr-only"
             onChange={(event) => {
               add(event.target.files);
@@ -114,7 +113,7 @@ export function UploadZone({ onUploaded, kind, inputRef, compact }: Props) {
             }}
           />
         </label>
-        <p className="text-sm text-muted">또는 여기로 끌어다 놓으세요 · 여러 개도 됩니다 · 한 파일 50MB까지</p>
+        <p className="text-sm text-muted">또는 여기로 끌어다 놓으세요 · 여러 개도 됩니다 · 한 파일 {formatBytes(upload.max_bytes).replace(".0", "")}까지</p>
       </div>
       {items.length > 0 ? (
         <>

@@ -7,9 +7,10 @@ import { Dialog } from "@/components/ui/Dialog";
 import { CheckField, SelectField, TextField } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
 import { adminApi, ApiError } from "@/lib/api/client";
-import type { AdminBoard, AdminMenuNode, AdminPageListItem, MenuTargetType } from "@/lib/api/types";
+import type { AdminMenuNode, BoardOption, MenuTargetType, PageOption } from "@/lib/api/types";
 import { friendlyError } from "@/lib/cms/errors";
-import { BOARD_STATUS_LABEL, COPY, MENU_TARGET_LABEL, STATUS_LABEL } from "@/lib/copy";
+import { useSession } from "@/lib/cms/session";
+import { BOARD_STATUS_LABEL, MENU_TARGET_LABEL, STATUS_LABEL } from "@/lib/copy";
 
 import { parentOptions } from "./tree";
 
@@ -17,13 +18,13 @@ interface Props {
   tree: AdminMenuNode[];
   /** null 이면 새 메뉴 */
   node: AdminMenuNode | null;
-  pages: AdminPageListItem[];
-  boards: AdminBoard[];
+  pages: PageOption[];
+  boards: BoardOption[];
   onClose: () => void;
   onSaved: () => void;
 }
 
-function targetHint(type: MenuTargetType, page?: AdminPageListItem, board?: AdminBoard): string | null {
+function targetHint(type: MenuTargetType, page?: PageOption, board?: BoardOption): string | null {
   const target = type === "page" ? page : type === "board" ? board : undefined;
   if (!target) return null;
   if (target.access === "restricted") return "이 대상은 공개 승인 전이라, 방문자에게는 ‘준비 중인 메뉴입니다’ 안내만 보입니다.";
@@ -35,6 +36,8 @@ function targetHint(type: MenuTargetType, page?: AdminPageListItem, board?: Admi
 
 export function MenuFormDialog({ tree, node, pages, boards, onClose, onSaved }: Props) {
   const toast = useToast();
+  const { config } = useSession();
+  // pageId 는 "페이지" 메뉴의 연결 페이지이자, "묶음" 메뉴를 눌렀을 때 열 페이지(선택)다.
   const [initial] = useState(() => ({
     label: node?.label ?? "",
     type: (node?.target_type ?? "page") as MenuTargetType,
@@ -55,11 +58,6 @@ export function MenuFormDialog({ tree, node, pages, boards, onClose, onSaved }: 
     setMessage(null);
   };
 
-  const close = () => {
-    if (JSON.stringify(form) !== JSON.stringify(initial) && !window.confirm(COPY.unsavedLeave)) return;
-    onClose();
-  };
-
   const save = async () => {
     const found: Record<string, string> = {};
     if (!form.label.trim()) found.label = "메뉴 이름을 입력해 주세요.";
@@ -77,6 +75,8 @@ export function MenuFormDialog({ tree, node, pages, boards, onClose, onSaved }: 
       visible: form.visible,
     };
     if (form.type === "page") body.page_id = Number(form.pageId);
+    // 묶음은 눌렀을 때 열 페이지를 고를 수도, 비워 둘 수도 있다.
+    if (form.type === "container") body.page_id = form.pageId ? Number(form.pageId) : null;
     if (form.type === "board") body.board_id = Number(form.boardId);
     if (form.type === "external") body.external_url = form.url.trim();
 
@@ -102,10 +102,10 @@ export function MenuFormDialog({ tree, node, pages, boards, onClose, onSaved }: 
     <Dialog
       open
       title={node ? "메뉴 고치기" : "새 메뉴 추가"}
-      onClose={close}
+      onClose={onClose}
       footer={
         <>
-          <Button onClick={close}>취소</Button>
+          <Button onClick={onClose}>취소</Button>
           <Button variant="primary" busy={busy} onClick={() => void save()}>
             {node ? "저장하기" : "추가하기"}
           </Button>
@@ -124,6 +124,23 @@ export function MenuFormDialog({ tree, node, pages, boards, onClose, onSaved }: 
         {form.type === "page" ? (
           <SelectField label="연결할 페이지" value={form.pageId} error={errors.page_id} onChange={(event) => set({ pageId: event.target.value ? Number(event.target.value) : "" })}>
             <option value="">골라 주세요</option>
+            {pages.map((page) => (
+              <option key={page.id} value={page.id}>
+                {page.title}
+                {page.status === "published" ? "" : ` (${STATUS_LABEL[page.status]})`}
+              </option>
+            ))}
+          </SelectField>
+        ) : null}
+        {form.type === "container" ? (
+          <SelectField
+            label="눌렀을 때 열 페이지(선택)"
+            value={form.pageId}
+            error={errors.page_id}
+            hint="비워 두면 눌러도 하위 메뉴만 펼쳐집니다. 묶음의 첫 화면으로 쓸 페이지가 있으면 고르세요."
+            onChange={(event) => set({ pageId: event.target.value ? Number(event.target.value) : "" })}
+          >
+            <option value="">없음(하위 메뉴만)</option>
             {pages.map((page) => (
               <option key={page.id} value={page.id}>
                 {page.title}
@@ -151,9 +168,9 @@ export function MenuFormDialog({ tree, node, pages, boards, onClose, onSaved }: 
             {hint}
           </p>
         ) : null}
-        <SelectField label="어느 묶음 아래에 둘까요?" value={form.parentId} error={errors.parent_id} hint="메뉴는 3단계까지 만들 수 있습니다." onChange={(event) => set({ parentId: event.target.value ? Number(event.target.value) : "" })}>
+        <SelectField label="어느 묶음 아래에 둘까요?" value={form.parentId} error={errors.parent_id} hint={`메뉴는 ${config.menu_max_depth}단계까지 만들 수 있습니다.`} onChange={(event) => set({ parentId: event.target.value ? Number(event.target.value) : "" })}>
           <option value="">맨 위(대메뉴)</option>
-          {parentOptions(tree, node).map((option) => (
+          {parentOptions(tree, node, config.menu_max_depth).map((option) => (
             <option key={option.id} value={option.id}>
               {option.label}
             </option>

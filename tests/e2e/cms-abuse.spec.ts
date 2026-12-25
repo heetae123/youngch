@@ -69,7 +69,7 @@ test("admin 은 자기 시스템 관리자 역할을 떼거나 자신을 비활�
   expect(after.roles.map((role: any) => role.code)).toContain("sysadmin");
 });
 
-test("임시 비밀번호 상태에서는 auth/* 밖의 모든 관리 API 가 403, 비활성화하면 기존 세션도 끊긴다", async () => {
+test("임시 비밀번호 상태에서는 auth/* 와 공통값 밖의 모든 관리 API 가 403, 비활성화하면 기존 세션도 끊긴다", async () => {
   test.setTimeout(300_000);
   // 시스템 관리자 역할을 줘서, 403 이 '권한 없음'이 아니라 비밀번호 변경 요구 때문임을 확인한다.
   const { id, session, temporaryPassword } = await throwaway("e2e-pwchange", ["sysadmin"]);
@@ -83,6 +83,8 @@ test("임시 비밀번호 상태에서는 auth/* 밖의 모든 관리 API 가 40
     const endpoints: [string, string][] = [];
     for (const [path, operations] of Object.entries<Record<string, unknown>>(schema.paths)) {
       if (!path.startsWith("/api/v1/admin/") || path.startsWith("/api/v1/admin/auth/")) continue;
+      // 비밀번호 변경 화면이 쓰는 공통값(최소 길이 등). 아래에서 내용을 따로 확인한다.
+      if (path.replace(/\/$/, "") === "/api/v1/admin/config") continue;
       // 존재하지 않는 대상으로 바꿔, 만약 검사가 뚫려 있어도 데이터가 바뀌지 않게 한다.
       const concrete = path
         .replace("/api/v1/admin", "")
@@ -100,6 +102,8 @@ test("임시 비밀번호 상태에서는 auth/* 밖의 모든 관리 API 가 40
     }
     expect(open, `${endpoints.length}개 중 막히지 않은 것`).toEqual([]);
     expect((await session.get("/auth/me")).status).toBe(200);
+    const shared = await session.ok("GET", "/config");
+    expect(Object.keys(shared).sort()).toEqual(["menu_max_depth", "password_min_length", "reserved_prefixes", "site_name", "upload"]);
 
     const next = strongPassword();
     expect((await session.post("/auth/password", { old_password: temporaryPassword, new_password: next })).status).toBe(204);

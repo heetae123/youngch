@@ -9,21 +9,17 @@ import { buttonClass } from "@/components/ui/Button";
 import { Card, Spinner } from "@/components/ui/Feedback";
 import { adminApi } from "@/lib/api/client";
 import type { AuditEntry, Dashboard as DashboardData } from "@/lib/api/types";
+import { actorName, targetName } from "@/lib/cms/audit";
 import { canSeePages, canSeePosts, canUseMedia, hasCap, useSession } from "@/lib/cms/session";
 import { LoadError } from "@/lib/cms/states";
 import { useResource } from "@/lib/cms/useResource";
-import { AUDIT_ACTION_LABEL, SITE_SETTING_LABEL } from "@/lib/copy";
+import { AUDIT_ACTION_LABEL } from "@/lib/copy";
 import { formatDateTime } from "@/lib/format";
 
 const TYPE_LABEL = { page: "페이지", post: "게시글", board: "게시판" } as const;
 
-/** 서버가 이름 없는 대상에 붙이는 내부 표기("ThemeSetting object (1)")는 보여 주지 않는다. */
-function targetName(entry: AuditEntry): string {
-  if (/object \(.+\)$/.test(entry.resource_label) || entry.action.startsWith("auth.")) return "";
-  // 사이트 설정은 대상 이름이 내부 키(home, seo …)라서 화면 이름으로 바꿔 보여 준다.
-  if (entry.action.startsWith("site.")) return SITE_SETTING_LABEL[entry.resource_label] ?? entry.resource_label;
-  return entry.resource_label;
-}
+/** 로그인 기록은 대상이 곧 그 사람이라 이름을 되풀이하지 않는다. */
+const activityTarget = (entry: AuditEntry) => (entry.action.startsWith("auth.") ? "" : targetName(entry));
 
 function Empty({ text }: { text: string }) {
   return <p className="py-2 text-muted">{text}</p>;
@@ -50,7 +46,7 @@ export function Dashboard() {
         {canSeePosts(me) ? (
           <Link href="/cms/posts/new" className={buttonClass("primary")}>
             <FilePlus2 className="size-5" aria-hidden />
-            {hasCap(me, "post.edit", "post.publish") ? "새 공지 쓰기" : "새 글 쓰기"}
+            새 글 쓰기
           </Link>
         ) : null}
         {hasCap(me, "page.edit", "page.publish") ? (
@@ -119,10 +115,10 @@ export function Dashboard() {
                     <li key={entry.id} className="py-2.5">
                       <p>
                         <span className="font-semibold">{AUDIT_ACTION_LABEL[entry.action] ?? entry.action}</span>
-                        {targetName(entry) ? <span> · {targetName(entry)}</span> : null}
+                        {activityTarget(entry) ? <span> · {activityTarget(entry)}</span> : null}
                       </p>
                       <p className="text-sm text-muted">
-                        {entry.actor?.name ?? "시스템"} · {formatDateTime(entry.created_at)}
+                        {actorName(entry)} · {formatDateTime(entry.created_at)}
                       </p>
                     </li>
                   ))}

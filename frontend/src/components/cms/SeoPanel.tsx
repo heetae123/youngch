@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/Toast";
 import { adminApi, ApiError, errorMessage } from "@/lib/api/client";
 import type { AdminAsset, AdminBoard, AdminPageDetail, AdminPostDetail, PublicSite, SeoInput } from "@/lib/api/types";
 import { hasCap, useSession } from "@/lib/cms/session";
+import { useLeaveGuard } from "@/lib/cms/useLeaveGuard";
 
 interface Props {
   targetType: "page" | "board" | "post";
@@ -106,12 +107,7 @@ export function SeoPanel({ targetType, targetId }: Props) {
 
   const dirty = data !== null && JSON.stringify(data) !== JSON.stringify(saved);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  useLeaveGuard(dirty);
 
   if (!allowed || forbidden) return <p className="text-sm text-muted">검색 노출 설정을 바꿀 권한이 없습니다. 필요하면 콘텐츠 관리자에게 요청해 주세요.</p>;
   if (error) return <ErrorState message={error} onRetry={() => setReload((value) => value + 1)} />;

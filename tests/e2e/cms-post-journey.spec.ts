@@ -74,7 +74,12 @@ test("공지: 첨부와 함께 게시 → 고치기 → 게시 → 게시 취소
 
   await click(page.getByRole("link", { name: "새 글 쓰기" }).first());
   await expect(page.getByRole("heading", { name: "새 글 쓰기" })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "게시판" }).locator("option:checked")).toHaveText("공지사항");
+  // 게시판이 여럿이면 미리 골라 두지 않는다. 고르기 전에는 저장·게시할 수 없다.
+  const boardBox = page.getByRole("combobox", { name: "게시판" });
+  await expect(boardBox).toHaveValue("");
+  await expect(page.getByRole("button", { name: "게시하기", exact: true })).toBeDisabled();
+  await boardBox.selectOption({ label: "공지사항" });
+  clicks += 1;
   await titleBox(page).fill(title);
   await page.getByRole("textbox", { name: "본문" }).fill(`공지 본문 ${RUN}`);
 

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { BlockRenderer } from "@/components/blocks/BlockRenderer";
 import { BoardList } from "@/components/site/BoardList";
@@ -11,6 +11,8 @@ import { SubPage } from "@/components/site/SubPage";
 import { Pagination } from "@/components/ui/Pagination";
 import { publicApi } from "@/lib/api/server";
 import { COPY } from "@/lib/copy";
+import { SITE_URL } from "@/lib/env";
+import { SEARCH_MAX } from "@/lib/limits";
 import { getBoard, getMenus, getPage, getPost, getSite, resolvePath } from "@/lib/site/data";
 import { relativeUrl, seoMetadata } from "@/lib/site/metadata";
 
@@ -38,7 +40,7 @@ async function resolve(params: Props["params"]) {
 async function query(searchParams: Props["searchParams"]) {
   const values = await searchParams;
   const page = Number.parseInt(one(values.page), 10);
-  return { page: page > 0 ? page : 1, q: one(values.q).trim().slice(0, 50) };
+  return { page: page > 0 ? page : 1, q: one(values.q).trim().slice(0, SEARCH_MAX) };
 }
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
@@ -82,7 +84,7 @@ export default async function CatchAllPage({ params, searchParams }: Props) {
   if (target.kind === "board") {
     const { page, q } = await query(searchParams);
     const [board, posts, menus] = await Promise.all([getBoard(target.board_slug), publicApi.posts(target.board_slug, { page, q }), getMenus()]);
-    if (!board || !posts) notFound();
+    if (!board) notFound();
     const base = target.canonical_path;
     const hrefFor = (next: number) => {
       const search = new URLSearchParams();
@@ -90,6 +92,14 @@ export default async function CatchAllPage({ params, searchParams }: Props) {
       if (next > 1) search.set("page", String(next));
       return search.size ? `${base}?${search}` : base;
     };
+    if (!posts) {
+      // 글이 지워져 그 쪽이 없어졌으면 첫 쪽을 보여 준다.
+      if (page > 1) {
+        const first = new URL(hrefFor(1), SITE_URL);
+        redirect(first.pathname + first.search);
+      }
+      notFound();
+    }
     const allLink = (
       <SiteLink href={base} className="tap inline-flex items-center rounded-lg border border-primary bg-surface px-4 font-semibold text-primary hover:bg-soft">
         전체 목록 보기

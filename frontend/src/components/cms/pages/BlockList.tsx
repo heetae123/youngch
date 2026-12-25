@@ -154,6 +154,7 @@ export function BlockList({ blocks, onChange, ctx, open, setOpen, errors }: Prop
                   summary={summarize(block, boardNames)}
                   open={open.has(block.uid)}
                   disabled={ctx.disabled}
+                  missing={problems(block, ctx.types)}
                   errors={errors[block.uid]}
                   onToggle={() => toggle(block.uid)}
                   onMove={(to) => onChange(arrayMove(blocks, index, to))}
@@ -232,6 +233,8 @@ interface CardProps {
   summary: string;
   open: boolean;
   disabled: boolean;
+  /** 저장 전에 빠뜨린 항목 안내 */
+  missing: string[];
   errors?: string[];
   onToggle: () => void;
   onMove: (to: number) => void;
@@ -240,10 +243,9 @@ interface CardProps {
   children: ReactNode;
 }
 
-function BlockCard({ block, index, total, label, summary, open, disabled, errors, onToggle, onMove, onDuplicate, onDelete, children }: CardProps) {
+function BlockCard({ block, index, total, label, summary, open, disabled, missing, errors, onToggle, onMove, onDuplicate, onDelete, children }: CardProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: block.uid, disabled });
   const Icon = ICONS[block.type];
-  const missing = problems(block);
   const messages = errors ? (missing.length ? missing : errors) : [];
   const windowState = block.type === "hero" ? heroWindowState(block.config) : null;
   const action = "tap inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium hover:bg-soft disabled:opacity-40 disabled:hover:bg-transparent";

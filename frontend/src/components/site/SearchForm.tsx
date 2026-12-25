@@ -1,5 +1,7 @@
 import { Search } from "lucide-react";
 
+import { SEARCH_MAX } from "@/lib/limits";
+
 export function SearchForm({ action, defaultValue, label }: { action: string; defaultValue?: string; label: string }) {
   return (
     <form action={action} method="get" role="search" className="flex w-full max-w-xl gap-2">
@@ -10,7 +12,7 @@ export function SearchForm({ action, defaultValue, label }: { action: string; de
           name="q"
           defaultValue={defaultValue}
           placeholder={label}
-          maxLength={50}
+          maxLength={SEARCH_MAX}
           className="h-12 w-full rounded-lg border border-muted bg-surface px-3 text-base text-ink placeholder:text-muted"
         />
       </label>

@@ -9,20 +9,25 @@ import { RichTextEditor } from "@/components/cms/RichTextEditor";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/Dialog";
 import { SelectField, TextAreaField, TextField } from "@/components/ui/Field";
-import type { AdminAsset, AdminBoard, BlockType, BlockTypeDef } from "@/lib/api/types";
+import type { AdminAsset, BlockType, BoardOption } from "@/lib/api/types";
+import { range } from "@/lib/cms/schema";
 import { BLOCK_LABEL, PAGE_COPY } from "@/lib/copy";
 import { youtubeThumbnail } from "@/lib/format";
 
-import { CHILD_TYPES, fromLocalInput, newUid, toEditorBlock, toLocalInput, videoIdFrom } from "./blockModel";
-import type { Config, EditorBlock } from "./blockModel";
+import { blockLimits, childTypes, fromLocalInput, newUid, toEditorBlock, toLocalInput, videoIdFrom } from "./blockModel";
+import type { BlockTypes, Config, EditorBlock } from "./blockModel";
 
 export interface FormContext {
   assets: Record<string, AdminAsset>;
   addAsset: (asset: AdminAsset) => void;
-  boards: AdminBoard[];
-  types: Map<BlockType, BlockTypeDef>;
+  boards: BoardOption[];
+  /** 블록 종류와 그 schema. 길이·개수 한도는 여기(서버)에서 읽는다. */
+  types: BlockTypes;
   disabled: boolean;
 }
+
+/** 한 블록 종류의 한도 읽기. 예: const lim = limitsOf(ctx, "people"); lim("items.[].name").maxLength */
+const limitsOf = (ctx: FormContext, type: BlockType) => (path: string) => blockLimits(ctx.types, type, path);
 
 interface FormProps {
   config: Config;
@@ -75,7 +80,8 @@ function Repeater({
   onChange: (items: Config[]) => void;
   blank?: () => Config;
   addLabel?: string;
-  max: number;
+  /** 넣을 수 있는 최대 개수(서버 schema 의 maxItems). 없으면 제한하지 않는다. */
+  max?: number;
   render: (item: Config, change: (item: Config) => void, index: number) => ReactNode;
 }) {
   return (
@@ -103,12 +109,12 @@ function Repeater({
           </li>
         ))}
       </ol>
-      {blank && items.length < max ? (
+      {blank && (max === undefined || items.length < max) ? (
         <Button icon={<Plus className="size-4" aria-hidden />} onClick={() => onChange([...items, blank()])}>
           {addLabel}
         </Button>
       ) : null}
-      {items.length >= max ? <p className="text-sm text-muted">최대 {max}개까지 넣을 수 있습니다.</p> : null}
+      {max !== undefined && items.length >= max ? <p className="text-sm text-muted">최대 {max}개까지 넣을 수 있습니다.</p> : null}
     </div>
   );
 }
@@ -169,6 +175,7 @@ const Grid = ({ children }: { children: ReactNode }) => <div className="grid gap
 
 function HeroForm({ config, onChange, ctx }: FormProps) {
   const set = (key: string, value: unknown) => onChange(patch(config, key, value));
+  const lim = limitsOf(ctx, "hero");
   const link = config.link ?? { label: "", href: "" };
   const setLink = (key: string, value: string) => {
     const next = { ...link, [key]: value };
@@ -176,8 +183,8 @@ function HeroForm({ config, onChange, ctx }: FormProps) {
   };
   return (
     <>
-      <TextField label="큰 제목" required maxLength={200} value={config.title ?? ""} onChange={(e) => set("title", e.target.value)} />
-      <TextField label="작은 제목 (선택)" maxLength={400} value={config.subtitle ?? ""} onChange={(e) => set("subtitle", e.target.value || undefined)} />
+      <TextField label="큰 제목" required maxLength={lim("title").maxLength} value={config.title ?? ""} onChange={(e) => set("title", e.target.value)} />
+      <TextField label="작은 제목 (선택)" maxLength={lim("subtitle").maxLength} value={config.subtitle ?? ""} onChange={(e) => set("subtitle", e.target.value || undefined)} />
       <AssetConfigField label="배경 사진 (선택)" hint="가로로 넓은 사진이 잘 어울립니다." value={config.asset_id} onChange={(id) => set("asset_id", id)} ctx={ctx} />
       <Grid>
         <SelectField label="글자 위치" value={config.align} onChange={(e) => set("align", e.target.value)}>
@@ -191,8 +198,8 @@ function HeroForm({ config, onChange, ctx }: FormProps) {
         <Options items={[["none", "덮지 않음"], ["light", "밝게"], ["dark", "어둡게"]]} />
       </SelectField>
       <Grid>
-        <TextField label="버튼 문구 (선택)" maxLength={60} value={link.label} onChange={(e) => setLink("label", e.target.value)} />
-        <TextField label="버튼 연결 주소" maxLength={500} value={link.href} placeholder="/worship/guide" hint={PAGE_COPY.linkHint} onChange={(e) => setLink("href", e.target.value.trim())} />
+        <TextField label="버튼 문구 (선택)" maxLength={lim("link.label").maxLength} value={link.label} onChange={(e) => setLink("label", e.target.value)} />
+        <TextField label="버튼 연결 주소" maxLength={lim("link.href").maxLength} value={link.href} placeholder="/worship/guide" hint={PAGE_COPY.linkHint} onChange={(e) => setLink("href", e.target.value.trim())} />
       </Grid>
       <Grid>
         <TextField label="보이기 시작 (선택)" type="datetime-local" value={toLocalInput(config.starts_at)} onChange={(e) => set("starts_at", fromLocalInput(e.target.value))} />
@@ -206,7 +213,7 @@ function HeroForm({ config, onChange, ctx }: FormProps) {
 function TextForm({ config, onChange, ctx }: FormProps) {
   return (
     <>
-      <TextField label="소제목 (선택)" maxLength={200} value={config.heading ?? ""} onChange={(e) => onChange(patch(config, "heading", e.target.value || undefined))} />
+      <TextField label="소제목 (선택)" maxLength={limitsOf(ctx, "text")("heading").maxLength} value={config.heading ?? ""} onChange={(e) => onChange(patch(config, "heading", e.target.value || undefined))} />
       <div className="flex flex-col gap-1.5">
         <p className="text-sm font-semibold">본문</p>
         <RichTextEditor ariaLabel="본문" value={config.html ?? ""} disabled={ctx.disabled} onChange={(html) => onChange(patch(config, "html", html))} />
@@ -220,11 +227,12 @@ function TextForm({ config, onChange, ctx }: FormProps) {
 
 function ImageForm({ config, onChange, ctx }: FormProps) {
   const set = (key: string, value: unknown) => onChange(patch(config, key, value));
+  const lim = limitsOf(ctx, "image");
   return (
     <>
       <AssetConfigField label="사진" value={config.asset_id ?? undefined} onChange={(id) => set("asset_id", id)} ctx={ctx} />
-      <TextField label="사진 설명(대체 글)" maxLength={255} hint="사진을 볼 수 없는 분께 읽어 주는 설명입니다." value={config.alt ?? ""} onChange={(e) => set("alt", e.target.value || undefined)} />
-      <TextField label="사진 아래 글 (선택)" maxLength={255} value={config.caption ?? ""} onChange={(e) => set("caption", e.target.value || undefined)} />
+      <TextField label="사진 설명(대체 글)" maxLength={lim("alt").maxLength} hint="사진을 볼 수 없는 분께 읽어 주는 설명입니다." value={config.alt ?? ""} onChange={(e) => set("alt", e.target.value || undefined)} />
+      <TextField label="사진 아래 글 (선택)" maxLength={lim("caption").maxLength} value={config.caption ?? ""} onChange={(e) => set("caption", e.target.value || undefined)} />
       <Grid>
         <SelectField label="사진 비율" value={config.ratio} onChange={(e) => set("ratio", e.target.value)}>
           <Options items={RATIOS} />
@@ -240,22 +248,24 @@ function ImageForm({ config, onChange, ctx }: FormProps) {
 function ImageListForm({ config, onChange, ctx }: FormProps) {
   const items: Config[] = config.items ?? [];
   const setItems = (next: Config[]) => onChange({ ...config, items: next });
+  const lim = limitsOf(ctx, "image_list");
+  const max = lim("items").maxItems;
   return (
     <>
       <Repeater
         title={`사진 ${items.length}장`}
         items={items}
         onChange={setItems}
-        max={24}
+        max={max}
         render={(item, change) => (
           <>
             <AssetConfigField label="사진" value={item.asset_id} onChange={(id) => change(patch(item, "asset_id", id))} ctx={ctx} />
-            <TextField label="사진 설명(대체 글)" maxLength={255} value={item.alt ?? ""} onChange={(e) => change(patch(item, "alt", e.target.value || undefined))} />
-            <TextField label="사진 아래 글 (선택)" maxLength={255} value={item.caption ?? ""} onChange={(e) => change(patch(item, "caption", e.target.value || undefined))} />
+            <TextField label="사진 설명(대체 글)" maxLength={lim("items.[].alt").maxLength} value={item.alt ?? ""} onChange={(e) => change(patch(item, "alt", e.target.value || undefined))} />
+            <TextField label="사진 아래 글 (선택)" maxLength={lim("items.[].caption").maxLength} value={item.caption ?? ""} onChange={(e) => change(patch(item, "caption", e.target.value || undefined))} />
           </>
         )}
       />
-      {items.length < 24 ? (
+      {max === undefined || items.length < max ? (
         <AddPhotoButton
           disabled={ctx.disabled}
           onPick={(asset) => {
@@ -276,7 +286,7 @@ function ImageListForm({ config, onChange, ctx }: FormProps) {
   );
 }
 
-function VideoForm({ config, onChange }: FormProps) {
+function VideoForm({ config, onChange, ctx }: FormProps) {
   const raw: string = config.video_id ?? "";
   const id = videoIdFrom(raw);
   return (
@@ -296,25 +306,27 @@ function VideoForm({ config, onChange }: FormProps) {
           <p className="text-sm text-success">영상을 확인했습니다.</p>
         </div>
       ) : null}
-      <TextField label="영상 제목 (선택)" maxLength={200} value={config.title ?? ""} onChange={(e) => onChange(patch(config, "title", e.target.value || undefined))} />
+      <TextField label="영상 제목 (선택)" maxLength={limitsOf(ctx, "video")("title").maxLength} value={config.title ?? ""} onChange={(e) => onChange(patch(config, "title", e.target.value || undefined))} />
     </>
   );
 }
 
-function ButtonForm({ config, onChange }: FormProps) {
+function ButtonForm({ config, onChange, ctx }: FormProps) {
+  const lim = limitsOf(ctx, "button");
+  const { minItems, maxItems } = lim("items");
   return (
     <>
       <Repeater
-        title="버튼 (1~4개)"
+        title={maxItems === undefined ? "버튼" : `버튼 (${minItems ?? 0}~${maxItems}개)`}
         items={config.items ?? []}
         onChange={(items) => onChange({ ...config, items })}
-        max={4}
+        max={maxItems}
         addLabel="버튼 추가"
         blank={() => ({ label: "", href: "/", style: "secondary" })}
         render={(item, change) => (
           <>
-            <TextField label="버튼 문구" required maxLength={60} value={item.label ?? ""} onChange={(e) => change({ ...item, label: e.target.value })} />
-            <TextField label="연결 주소" required maxLength={500} value={item.href ?? ""} hint={PAGE_COPY.linkHint} onChange={(e) => change({ ...item, href: e.target.value.trim() })} />
+            <TextField label="버튼 문구" required maxLength={lim("items.[].label").maxLength} value={item.label ?? ""} onChange={(e) => change({ ...item, label: e.target.value })} />
+            <TextField label="연결 주소" required maxLength={lim("items.[].href").maxLength} value={item.href ?? ""} hint={PAGE_COPY.linkHint} onChange={(e) => change({ ...item, href: e.target.value.trim() })} />
             <SelectField label="모양" value={item.style} onChange={(e) => change({ ...item, style: e.target.value })}>
               <Options items={[["primary", "진한 버튼(가장 중요)"], ["secondary", "테두리 버튼"], ["link", "글자 링크"]]} />
             </SelectField>
@@ -351,13 +363,15 @@ function BoardSelect({ value, onChange, ctx }: { value: number | undefined; onCh
 
 function BoardLatestForm({ config, onChange, ctx }: FormProps) {
   const set = (key: string, value: unknown) => onChange(patch(config, key, value));
+  const lim = limitsOf(ctx, "board_latest");
+  const count = lim("count");
   return (
     <>
       <BoardSelect value={config.board_id ?? undefined} onChange={(id) => set("board_id", id)} ctx={ctx} />
-      <TextField label="소제목 (선택)" maxLength={200} value={config.heading ?? ""} onChange={(e) => set("heading", e.target.value || undefined)} />
+      <TextField label="소제목 (선택)" maxLength={lim("heading").maxLength} value={config.heading ?? ""} onChange={(e) => set("heading", e.target.value || undefined)} />
       <Grid>
         <SelectField label="보여 줄 글 수" value={config.count} onChange={(e) => set("count", Number(e.target.value))}>
-          <Options items={Array.from({ length: 12 }, (_, i) => [i + 1, `${i + 1}건`] as [number, string])} />
+          <Options items={range(count.min ?? 1, count.max ?? config.count ?? 1).map((n) => [n, `${n}건`] as [number, string])} />
         </SelectField>
         <SelectField label="보여 주는 모양" value={config.style} onChange={(e) => set("style", e.target.value)}>
           <Options items={[["list", "목록"], ["card", "카드"], ["gallery", "사진 격자"]]} />
@@ -370,6 +384,10 @@ function BoardLatestForm({ config, onChange, ctx }: FormProps) {
 function GalleryForm({ config, onChange, ctx }: FormProps) {
   const set = (key: string, value: unknown) => onChange(patch(config, key, value));
   const ids: string[] = config.asset_ids ?? [];
+  const lim = limitsOf(ctx, "gallery");
+  const max = lim("asset_ids").maxItems;
+  // 자주 쓰는 개수만 보여 준다. 서버가 허용하는 최대 개수를 넘는 것은 뺀다.
+  const counts = [3, 6, 9, 12, 24, 48].filter((n) => n <= (lim("count").max ?? Infinity));
   return (
     <>
       <SelectField label="사진을 어디서 가져올까요?" value={config.source} onChange={(e) => set("source", e.target.value)}>
@@ -379,9 +397,9 @@ function GalleryForm({ config, onChange, ctx }: FormProps) {
         <>
           <BoardSelect value={config.board_id ?? undefined} onChange={(id) => set("board_id", id)} ctx={ctx} />
           <SelectField label="보여 줄 개수" value={config.count ?? ""} onChange={(e) => set("count", e.target.value ? Number(e.target.value) : undefined)}>
-            <Options items={[["", "자동(12개)"], [3, "3개"], [6, "6개"], [9, "9개"], [12, "12개"], [24, "24개"], [48, "48개"]]} />
+            <Options items={[["", "자동(12개)"], ...counts.map((n) => [n, `${n}개`] as [number, string])]} />
           </SelectField>
-          {config.count && ![3, 6, 9, 12, 24, 48].includes(config.count) ? <p className="text-sm text-muted">지금은 {config.count}개로 설정돼 있습니다.</p> : null}
+          {config.count && !counts.includes(config.count) ? <p className="text-sm text-muted">지금은 {config.count}개로 설정돼 있습니다.</p> : null}
         </>
       ) : (
         <>
@@ -389,10 +407,10 @@ function GalleryForm({ config, onChange, ctx }: FormProps) {
             title={`사진 ${ids.length}장`}
             items={ids.map((id) => ({ asset_id: id }))}
             onChange={(items) => set("asset_ids", items.map((item) => item.asset_id).filter(Boolean))}
-            max={48}
+            max={max}
             render={(item, change) => <AssetConfigField label="사진" value={item.asset_id} onChange={(id) => change({ asset_id: id })} ctx={ctx} />}
           />
-          {ids.length < 48 ? (
+          {max === undefined || ids.length < max ? (
             <AddPhotoButton
               disabled={ctx.disabled}
               onPick={(asset) => {
@@ -410,29 +428,30 @@ function GalleryForm({ config, onChange, ctx }: FormProps) {
   );
 }
 
-function headingField(config: Config, onChange: (config: Config) => void) {
-  return <TextField label="소제목 (선택)" maxLength={200} value={config.heading ?? ""} onChange={(e) => onChange(patch(config, "heading", e.target.value || undefined))} />;
+function headingField(config: Config, onChange: (config: Config) => void, maxLength: number | undefined) {
+  return <TextField label="소제목 (선택)" maxLength={maxLength} value={config.heading ?? ""} onChange={(e) => onChange(patch(config, "heading", e.target.value || undefined))} />;
 }
 
-function WorshipForm({ config, onChange }: FormProps) {
+function WorshipForm({ config, onChange, ctx }: FormProps) {
+  const lim = limitsOf(ctx, "worship_schedule");
   return (
     <>
-      {headingField(config, onChange)}
+      {headingField(config, onChange, lim("heading").maxLength)}
       <Repeater
         title="예배 목록"
         items={config.items ?? []}
         onChange={(items) => onChange({ ...config, items })}
-        max={40}
+        max={lim("items").maxItems}
         addLabel="예배 추가"
         blank={() => ({ name: "", time: "", place: "" })}
         render={(item, change) => (
           <>
-            <TextField label="예배 이름" required maxLength={100} value={item.name ?? ""} onChange={(e) => change({ ...item, name: e.target.value })} />
+            <TextField label="예배 이름" required maxLength={lim("items.[].name").maxLength} value={item.name ?? ""} onChange={(e) => change({ ...item, name: e.target.value })} />
             <Grid>
-              <TextField label="시간" maxLength={100} placeholder="예: 주일 오전 11:00" value={item.time ?? ""} onChange={(e) => change({ ...item, time: e.target.value })} />
-              <TextField label="장소" maxLength={100} placeholder="예: 본당" value={item.place ?? ""} onChange={(e) => change({ ...item, place: e.target.value })} />
+              <TextField label="시간" maxLength={lim("items.[].time").maxLength} placeholder="예: 주일 오전 11:00" value={item.time ?? ""} onChange={(e) => change({ ...item, time: e.target.value })} />
+              <TextField label="장소" maxLength={lim("items.[].place").maxLength} placeholder="예: 본당" value={item.place ?? ""} onChange={(e) => change({ ...item, place: e.target.value })} />
             </Grid>
-            <TextField label="비고 (선택)" maxLength={255} value={item.note ?? ""} onChange={(e) => change(patch(item, "note", e.target.value || undefined))} />
+            <TextField label="비고 (선택)" maxLength={lim("items.[].note").maxLength} value={item.note ?? ""} onChange={(e) => change(patch(item, "note", e.target.value || undefined))} />
           </>
         )}
       />
@@ -441,24 +460,25 @@ function WorshipForm({ config, onChange }: FormProps) {
 }
 
 function PeopleForm({ config, onChange, ctx }: FormProps) {
+  const lim = limitsOf(ctx, "people");
   return (
     <>
-      {headingField(config, onChange)}
+      {headingField(config, onChange, lim("heading").maxLength)}
       <Repeater
         title="섬기는 분"
         items={config.items ?? []}
         onChange={(items) => onChange({ ...config, items })}
-        max={60}
+        max={lim("items").maxItems}
         addLabel="사람 추가"
         blank={() => ({ name: "", role: "" })}
         render={(item, change) => (
           <>
             <Grid>
-              <TextField label="이름" required maxLength={80} value={item.name ?? ""} onChange={(e) => change({ ...item, name: e.target.value })} />
-              <TextField label="직분" maxLength={80} value={item.role ?? ""} onChange={(e) => change({ ...item, role: e.target.value })} />
+              <TextField label="이름" required maxLength={lim("items.[].name").maxLength} value={item.name ?? ""} onChange={(e) => change({ ...item, name: e.target.value })} />
+              <TextField label="직분" maxLength={lim("items.[].role").maxLength} value={item.role ?? ""} onChange={(e) => change({ ...item, role: e.target.value })} />
             </Grid>
             <AssetConfigField label="사진 (선택)" value={item.asset_id} onChange={(id) => change(patch(item, "asset_id", id))} ctx={ctx} />
-            <TextAreaField label="소개 (선택)" rows={2} maxLength={500} value={item.description ?? ""} onChange={(e) => change(patch(item, "description", e.target.value || undefined))} />
+            <TextAreaField label="소개 (선택)" rows={2} maxLength={lim("items.[].description").maxLength} value={item.description ?? ""} onChange={(e) => change(patch(item, "description", e.target.value || undefined))} />
           </>
         )}
       />
@@ -466,11 +486,13 @@ function PeopleForm({ config, onChange, ctx }: FormProps) {
   );
 }
 
-function HistoryForm({ config, onChange }: FormProps) {
+function HistoryForm({ config, onChange, ctx }: FormProps) {
   const number = (value: string) => (value === "" ? undefined : Number(value));
+  const lim = limitsOf(ctx, "history");
+  const year = lim("items.[].year");
   return (
     <>
-      {headingField(config, onChange)}
+      {headingField(config, onChange, lim("heading").maxLength)}
       <SelectField label="보여 주는 순서" value={config.order} onChange={(e) => onChange({ ...config, order: e.target.value })}>
         <Options items={[["asc", "오래된 것부터"], ["desc", "최근 것부터"]]} />
       </SelectField>
@@ -478,19 +500,19 @@ function HistoryForm({ config, onChange }: FormProps) {
         title="연혁"
         items={config.items ?? []}
         onChange={(items) => onChange({ ...config, items })}
-        max={300}
+        max={lim("items").maxItems}
         addLabel="연혁 추가"
         blank={() => ({ text: "" })}
         render={(item, change) => (
           <>
             <div className="grid grid-cols-2 gap-3">
-              <TextField label="연도" required type="number" inputMode="numeric" min={1800} max={2200} value={item.year ?? ""} onChange={(e) => change(patch(item, "year", number(e.target.value)))} />
+              <TextField label="연도" required type="number" inputMode="numeric" min={year.min} max={year.max} value={item.year ?? ""} onChange={(e) => change(patch(item, "year", number(e.target.value)))} />
               <SelectField label="월 (선택)" value={item.month ?? ""} onChange={(e) => change(patch(item, "month", number(e.target.value)))}>
                 <option value="">없음</option>
                 <Options items={Array.from({ length: 12 }, (_, i) => [i + 1, `${i + 1}월`] as [number, string])} />
               </SelectField>
             </div>
-            <TextAreaField label="내용" required rows={2} maxLength={500} value={item.text ?? ""} onChange={(e) => change({ ...item, text: e.target.value })} />
+            <TextAreaField label="내용" required rows={2} maxLength={lim("items.[].text").maxLength} value={item.text ?? ""} onChange={(e) => change({ ...item, text: e.target.value })} />
           </>
         )}
       />
@@ -498,24 +520,25 @@ function HistoryForm({ config, onChange }: FormProps) {
   );
 }
 
-function MapForm({ config, onChange }: FormProps) {
+function MapForm({ config, onChange, ctx }: FormProps) {
   const set = (key: string, value: unknown) => onChange(patch(config, key, value));
+  const lim = limitsOf(ctx, "map");
   return (
     <>
-      <TextField label="교회 주소" required maxLength={255} value={config.address ?? ""} onChange={(e) => set("address", e.target.value)} />
-      <TextField label="지도 링크 (선택)" maxLength={1000} placeholder="https://…" hint="네이버·카카오 지도에서 ‘공유’로 복사한 https 주소를 붙여 넣으세요." value={config.map_url ?? ""} onChange={(e) => set("map_url", e.target.value.trim() || undefined)} />
-      <TextField label="전화 (선택)" maxLength={40} type="tel" value={config.phone ?? ""} onChange={(e) => set("phone", e.target.value || undefined)} />
+      <TextField label="교회 주소" required maxLength={lim("address").maxLength} value={config.address ?? ""} onChange={(e) => set("address", e.target.value)} />
+      <TextField label="지도 링크 (선택)" maxLength={lim("map_url").maxLength} placeholder="https://…" hint="네이버·카카오 지도에서 ‘공유’로 복사한 https 주소를 붙여 넣으세요." value={config.map_url ?? ""} onChange={(e) => set("map_url", e.target.value.trim() || undefined)} />
+      <TextField label="전화 (선택)" maxLength={lim("phone").maxLength} type="tel" value={config.phone ?? ""} onChange={(e) => set("phone", e.target.value || undefined)} />
       <Repeater
         title="교통편"
         items={config.transport ?? []}
         onChange={(transport) => set("transport", transport)}
-        max={12}
+        max={lim("transport").maxItems}
         addLabel="교통편 추가"
         blank={() => ({ label: "", text: "" })}
         render={(item, change) => (
           <>
-            <TextField label="이름" required maxLength={60} placeholder="예: 버스" value={item.label ?? ""} onChange={(e) => change({ ...item, label: e.target.value })} />
-            <TextAreaField label="안내" required rows={2} maxLength={500} value={item.text ?? ""} onChange={(e) => change({ ...item, text: e.target.value })} />
+            <TextField label="이름" required maxLength={lim("transport.[].label").maxLength} placeholder="예: 버스" value={item.label ?? ""} onChange={(e) => change({ ...item, label: e.target.value })} />
+            <TextAreaField label="안내" required rows={2} maxLength={lim("transport.[].text").maxLength} value={item.text ?? ""} onChange={(e) => change({ ...item, text: e.target.value })} />
           </>
         )}
       />
@@ -540,6 +563,9 @@ function ColumnsForm({ config, onChange, ctx }: FormProps) {
   const [removing, setRemoving] = useState<number | null>(null);
   const groupId = useId();
   const setColumns = (next: Column[]) => onChange({ ...config, columns: next });
+  const lim = limitsOf(ctx, "columns");
+  const count = lim("columns");
+  const maxBlocks = lim("columns.[].blocks").maxItems;
   const setCount = (count: number) => {
     if (count >= columns.length) setColumns([...columns, ...Array.from({ length: count - columns.length }, () => ({ blocks: [] }))]);
     else if (columns.slice(count).every((column) => column.blocks.length === 0)) setColumns(columns.slice(0, count));
@@ -549,7 +575,7 @@ function ColumnsForm({ config, onChange, ctx }: FormProps) {
     <>
       <Grid>
         <SelectField label="단 수" value={columns.length} onChange={(e) => setCount(Number(e.target.value))}>
-          <Options items={[[1, "1단"], [2, "2단"], [3, "3단"]]} />
+          <Options items={range(count.minItems ?? 1, count.maxItems ?? columns.length).map((n) => [n, `${n}단`] as [number, string])} />
         </SelectField>
         <SelectField label="단 사이 간격" value={config.gap} onChange={(e) => onChange({ ...config, gap: e.target.value })}>
           <Options items={SIZES} />
@@ -589,9 +615,9 @@ function ColumnsForm({ config, onChange, ctx }: FormProps) {
                 </div>
               </div>
             ))}
-            {column.blocks.length < 10 ? (
+            {maxBlocks === undefined || column.blocks.length < maxBlocks ? (
               <div className="flex flex-wrap gap-2">
-                {CHILD_TYPES.map((type) => (
+                {childTypes(ctx.types).map((type) => (
                   <Button
                     key={type}
                     size="sm"

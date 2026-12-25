@@ -20,11 +20,13 @@ interface Props {
   busy: boolean;
   /** 저장해 둔 초안이나 화면에서 고친 내용이 있는지 */
   hasDraft: boolean;
+  /** 지금 방문자에게 게시 중인 글인가. 게시를 취소한 글이면 false */
+  live: boolean;
   onRestore: (revision: PostRevisionItem) => void;
   onClose: () => void;
 }
 
-export function RevisionsDialog({ postId, canRestore, busy, hasDraft, onRestore, onClose }: Props) {
+export function RevisionsDialog({ postId, canRestore, busy, hasDraft, live, onRestore, onClose }: Props) {
   const list = useGet<PostRevisionItem[]>(`/posts/${postId}/revisions`);
   const [viewing, setViewing] = useState<number | null>(null);
   const [asking, setAsking] = useState<PostRevisionItem | null>(null);
@@ -66,7 +68,7 @@ export function RevisionsDialog({ postId, canRestore, busy, hasDraft, onRestore,
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2">
                   <strong>버전 {item.version}</strong>
-                  {item.is_published ? <Badge tone="success">현재 게시 중</Badge> : null}
+                  {item.is_published ? live ? <Badge tone="success">현재 게시 중</Badge> : <Badge>마지막으로 게시한 버전</Badge> : null}
                   {item.frozen_at ? null : <Badge tone="warn">고치는 중인 초안</Badge>}
                 </p>
                 <p className="line-clamp-2">{item.title}</p>

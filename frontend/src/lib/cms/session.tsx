@@ -2,7 +2,7 @@
 
 import { createContext, useContext } from "react";
 
-import type { Me } from "@/lib/api/types";
+import type { CmsConfig, Me } from "@/lib/api/types";
 
 /**
  * 로그인한 관리 계정과 권한. 메뉴·버튼을 숨기는 데만 쓴다(편의).
@@ -10,6 +10,8 @@ import type { Me } from "@/lib/api/types";
  */
 export interface Session {
   me: Me;
+  /** 서버가 정한 한도·규칙과 교회 이름. */
+  config: CmsConfig;
   refresh: () => Promise<void>;
 }
 

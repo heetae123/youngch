@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-export const BASE_URL = (process.env.YCH_E2E_BASE_URL ?? "http://localhost:3010").replace(/\/$/, "");
+export const BASE_URL = (process.env.YCH_E2E_BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 export const API_URL = (process.env.YCH_E2E_API_URL ?? "http://127.0.0.1:8010").replace(/\/$/, "");
 
 export type Role = "admin" | "manager" | "youth";

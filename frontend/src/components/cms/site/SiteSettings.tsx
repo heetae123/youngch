@@ -5,8 +5,7 @@ import { useCallback, useState } from "react";
 import { CmsPageHeader } from "@/components/cms/CmsShell";
 import { Spinner } from "@/components/ui/Feedback";
 import { adminApi } from "@/lib/api/client";
-import type { AdminPageListItem, AdminSite, AdminTheme } from "@/lib/api/types";
-import { fetchAll } from "@/lib/cms/fetchAll";
+import type { AdminSite, AdminTheme, PageOption } from "@/lib/api/types";
 import { hasCap, useSession } from "@/lib/cms/session";
 import { LoadError, NoPermission } from "@/lib/cms/states";
 import { useLeaveGuard } from "@/lib/cms/useLeaveGuard";
@@ -37,7 +36,7 @@ export function SiteSettings() {
 function Loader() {
   const { data, error, reload } = useResource(
     async () => {
-      const [site, theme, pages] = await Promise.all([adminApi.get<AdminSite>("/site"), adminApi.get<AdminTheme>("/theme"), fetchAll<AdminPageListItem>("/pages")]);
+      const [site, theme, pages] = await Promise.all([adminApi.get<AdminSite>("/site"), adminApi.get<AdminTheme>("/theme"), adminApi.get<PageOption[]>("/pages/options")]);
       return { site, theme, pages };
     },
     "site",
@@ -50,7 +49,7 @@ function Loader() {
   );
 }
 
-function Tabs({ site, theme, pages }: { site: AdminSite; theme: AdminTheme; pages: AdminPageListItem[] }) {
+function Tabs({ site, theme, pages }: { site: AdminSite; theme: AdminTheme; pages: PageOption[] }) {
   const [tab, setTab] = useState<Tab>("identity");
   const [dirty, setDirty] = useState<Partial<Record<Tab, boolean>>>({});
   useLeaveGuard(Object.values(dirty).some(Boolean));
@@ -82,22 +81,22 @@ function Tabs({ site, theme, pages }: { site: AdminSite; theme: AdminTheme; page
       </nav>
       {/* 다른 묶음을 봐도 입력한 내용이 남도록 모두 그려 두고 숨긴다. */}
       <div {...panel("identity")}>
-        <IdentitySection entry={s.identity} onDirty={handlers.identity} />
+        <IdentitySection entry={s.identity} schema={site.schemas.identity} onDirty={handlers.identity} />
       </div>
       <div {...panel("contact")}>
-        <ContactSection entry={s.contact} onDirty={handlers.contact} />
+        <ContactSection entry={s.contact} schema={site.schemas.contact} onDirty={handlers.contact} />
       </div>
       <div {...panel("footer")}>
-        <FooterSection entry={s.footer} onDirty={handlers.footer} />
+        <FooterSection entry={s.footer} schema={site.schemas.footer} onDirty={handlers.footer} />
       </div>
       <div {...panel("social")}>
-        <SocialSection entry={s.social} onDirty={handlers.social} />
+        <SocialSection entry={s.social} schema={site.schemas.social} onDirty={handlers.social} />
       </div>
       <div {...panel("seo")}>
-        <SeoSection entry={s.seo} onDirty={handlers.seo} />
+        <SeoSection entry={s.seo} schema={site.schemas.seo} onDirty={handlers.seo} />
       </div>
       <div {...panel("verification")}>
-        <VerificationSection entry={s.verification} onDirty={handlers.verification} />
+        <VerificationSection entry={s.verification} schema={site.schemas.verification} onDirty={handlers.verification} />
       </div>
       <div {...panel("home")}>
         <HomeSection entry={s.home} onDirty={handlers.home} pages={pages} />

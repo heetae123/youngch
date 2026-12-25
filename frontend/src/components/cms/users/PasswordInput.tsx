@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/Field";
+import { useSession } from "@/lib/cms/session";
 
 /** 헷갈리는 글자(0/O, 1/l/I)를 뺀 임시 비밀번호. */
 export function generatePassword(length = 14): string {
@@ -28,6 +29,7 @@ export function generatePassword(length = 14): string {
 
 export function PasswordInput({ value, onChange, error }: { value: string; onChange: (value: string) => void; error?: string }) {
   const [shown, setShown] = useState(false);
+  const { config } = useSession();
   return (
     <div className="flex flex-col gap-2">
       <TextField
@@ -37,7 +39,7 @@ export function PasswordInput({ value, onChange, error }: { value: string; onCha
         autoComplete="new-password"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        hint="10자 이상, 흔한 낱말이나 숫자만으로는 안 됩니다. 본인에게 전해 주세요. 처음 로그인하면 새 비밀번호로 바꾸게 됩니다."
+        hint={`${config.password_min_length}자 이상, 흔한 낱말이나 숫자만으로는 안 됩니다. 본인에게 전해 주세요. 처음 로그인하면 새 비밀번호로 바꾸게 됩니다.`}
         error={error}
       />
       <div className="flex flex-wrap gap-2">
@@ -45,7 +47,7 @@ export function PasswordInput({ value, onChange, error }: { value: string; onCha
           size="sm"
           icon={<Wand2 className="size-4" aria-hidden />}
           onClick={() => {
-            onChange(generatePassword());
+            onChange(generatePassword(Math.max(14, config.password_min_length)));
             setShown(true);
           }}
         >

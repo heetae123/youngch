@@ -40,7 +40,7 @@ export function AssetPicker({ open, onClose, onPick, kind, title }: AssetPickerP
   if (!inBrowser) return null;
   // 폼·레이블 안에서 열어도 바깥 폼이 제출되지 않도록 body 에 그린다.
   return createPortal(
-    <Dialog open={open} onClose={onClose} title={title ?? (kind === "image" ? "사진 고르기" : kind === "document" ? "문서 고르기" : "사진·파일 고르기")} wide>
+    <Dialog open={open} onClose={onClose} guard={false} title={title ?? (kind === "image" ? "사진 고르기" : kind === "document" ? "문서 고르기" : "사진·파일 고르기")} wide>
       <PickerBody kind={kind} onClose={onClose} onPick={onPick} />
     </Dialog>,
     document.body,

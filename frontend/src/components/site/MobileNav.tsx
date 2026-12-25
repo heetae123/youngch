@@ -6,18 +6,19 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import type { MenuNode } from "@/lib/api/types";
-import { findTrail } from "@/lib/site/menu";
+import { findTrail, menuPath } from "@/lib/site/menu";
 import { MenuLink } from "./MenuLink";
 
 /** 모바일 서랍 메뉴. 네이티브 <dialog> 로 초점 가두기·Esc·배경 비활성을 처리한다. 햄버거 → 대메뉴 → 항목(3탭). */
 export function MobileNav({ items, siteName }: { items: MenuNode[]; siteName: string }) {
   const pathname = usePathname();
+  const here = menuPath(pathname);
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
 
   const show = () => {
-    setExpanded(findTrail(items, pathname)[0]?.id ?? null);
+    setExpanded(findTrail(items, here)[0]?.id ?? null);
     dialog.current?.showModal();
     setOpen(true);
   };
@@ -82,7 +83,7 @@ export function MobileNav({ items, siteName }: { items: MenuNode[]; siteName: st
                 return (
                   <li key={top.id} className="border-b border-line">
                     {top.children.length === 0 ? (
-                      <MenuLink node={top} current={pathname} onNavigate={close} className={rowClass} />
+                      <MenuLink node={top} current={here} onNavigate={close} className={rowClass} />
                     ) : (
                       <>
                         <button
@@ -99,25 +100,25 @@ export function MobileNav({ items, siteName }: { items: MenuNode[]; siteName: st
                         <ul id={`drawer-${top.id}`} hidden={!isOpen} className="px-3 py-2">
                           {top.href && (
                             <li>
-                              <MenuLink node={{ ...top, label: `${top.label} 처음` }} current={pathname} onNavigate={close} className="min-h-12" />
+                              <MenuLink node={{ ...top, label: `${top.label} 처음` }} current={here} onNavigate={close} className="min-h-12" />
                             </li>
                           )}
                           {top.children.map((child) => (
                             <li key={child.id}>
                               {child.children.length === 0 ? (
-                                <MenuLink node={child} current={pathname} onNavigate={close} className="min-h-12" />
+                                <MenuLink node={child} current={here} onNavigate={close} className="min-h-12" />
                               ) : (
                                 <div className="my-2 rounded-lg border border-line p-1">
                                   <p className="px-3 py-1 text-base font-bold text-accent">{child.label}</p>
                                   <ul className="grid grid-cols-2 gap-x-1">
                                     {child.href && (
                                       <li>
-                                        <MenuLink node={{ ...child, label: `${child.label} 처음` }} current={pathname} onNavigate={close} className="min-h-12" />
+                                        <MenuLink node={{ ...child, label: `${child.label} 처음` }} current={here} onNavigate={close} className="min-h-12" />
                                       </li>
                                     )}
                                     {child.children.map((leaf) => (
                                       <li key={leaf.id}>
-                                        <MenuLink node={leaf} current={pathname} onNavigate={close} className="min-h-12 flex-wrap" />
+                                        <MenuLink node={leaf} current={here} onNavigate={close} className="min-h-12 flex-wrap" />
                                       </li>
                                     ))}
                                   </ul>

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { pathProblem } from "@/components/cms/pages/paths";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog, Dialog } from "@/components/ui/Dialog";
 import { CheckField, SelectField, TextAreaField, TextField } from "@/components/ui/Field";
@@ -39,7 +40,7 @@ interface Props {
 }
 
 export function BoardDialog({ board, onClose, onSaved, onPartialSave }: Props) {
-  const { me } = useSession();
+  const { me, config } = useSession();
   const toast = useToast();
   const [name, setName] = useState(board?.name ?? "");
   const [slug, setSlug] = useState(() => board?.slug ?? `board-${Date.now().toString(36).slice(-5)}`);
@@ -60,12 +61,17 @@ export function BoardDialog({ board, onClose, onSaved, onPartialSave }: Props) {
   const pathEditable = !board || hasCap(me, "seo.manage");
   // 게시판을 방문자에게 여는 일은 게시 권한이 있어야 한다(서버도 같은 규칙으로 거부한다).
   const canOpen = board ? board.can_change_access : hasCap(me, "post.publish");
+  // 숨기거나 보관한 게시판을 다시 여는 일도 방문자에게 여는 일이라 같은 권한이 필요하다.
+  const reopenLocked = !!board && !canOpen && board.status !== "active";
+  const closing = !!board && board.status === "active" && status !== "active";
 
   const validate = (): boolean => {
     const found: Errors = {};
     if (!name.trim()) found.name = "게시판 이름을 입력해 주세요.";
     if (!/^[-a-zA-Z0-9_]+$/.test(slug.trim())) found.slug = "영문, 숫자, - , _ 만 쓸 수 있습니다.";
-    if (path.trim() && !path.trim().startsWith("/")) found.path = "주소는 / 로 시작해야 합니다. 예: /news/notice";
+    // 주소를 새로 넣거나 바꿀 때만 본다(페이지 주소와 같은 규칙).
+    const pathIssue = pathEditable && path.trim() && path.trim() !== (board?.path ?? "") ? pathProblem(path.trim(), config.reserved_prefixes) : null;
+    if (pathIssue) found.path = pathIssue;
     const size = Number(pageSize);
     if (!Number.isInteger(size) || size < 5 || size > 50) found.settings = "한 쪽에 보일 글 수는 5에서 50 사이로 넣어 주세요.";
     setErrors(found);
@@ -200,13 +206,25 @@ export function BoardDialog({ board, onClose, onSaved, onPartialSave }: Props) {
           </fieldset>
 
           {board ? (
-            <SelectField label="상태" value={status} hint={BOARD_STATUS_HINT[status]} onChange={(event) => setStatus(event.target.value as AdminBoard["status"])}>
-              {Object.entries(BOARD_STATUS_LABEL).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </SelectField>
+            <div className="flex flex-col gap-1">
+              <SelectField label="상태" value={status} hint={BOARD_STATUS_HINT[status]} onChange={(event) => setStatus(event.target.value as AdminBoard["status"])}>
+                {Object.entries(BOARD_STATUS_LABEL).map(([value, label]) => (
+                  <option key={value} value={value} disabled={value === "active" && reopenLocked}>
+                    {label}
+                    {value === "active" && reopenLocked ? " (게시 권한 필요)" : ""}
+                  </option>
+                ))}
+              </SelectField>
+              {reopenLocked ? (
+                <p className="text-sm text-muted">‘운영 중’으로 되돌리는 일은 게시 권한이 있는 사람만 할 수 있습니다. 게시 승인자에게 요청해 주세요.</p>
+              ) : closing ? (
+                <p className="text-sm text-warn">
+                  {canOpen
+                    ? "나중에 ‘운영 중’으로 되돌릴 때는 게시 권한이 필요합니다."
+                    : "저장하면 직접 되돌릴 수 없습니다. ‘운영 중’으로 되돌리려면 게시 권한이 있는 사람에게 요청해야 합니다."}
+                </p>
+              ) : null}
+            </div>
           ) : null}
 
           <TextField

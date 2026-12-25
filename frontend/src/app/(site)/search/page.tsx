@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
 import { EmptyState } from "@/components/site/EmptyState";
 import { SearchForm } from "@/components/site/SearchForm";
@@ -8,6 +9,7 @@ import { BackendError, publicApi } from "@/lib/api/server";
 import type { Paginated, SearchResult } from "@/lib/api/types";
 import { COPY } from "@/lib/copy";
 import { formatDate } from "@/lib/format";
+import { SEARCH_MAX, SEARCH_MIN } from "@/lib/limits";
 import { getSite } from "@/lib/site/data";
 import { withSuffix } from "@/lib/site/metadata";
 
@@ -25,22 +27,26 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function SearchPage({ searchParams }: Props) {
   const params = await searchParams;
-  const q = one(params.q).trim().slice(0, 50);
+  const q = one(params.q).trim().slice(0, SEARCH_MAX);
   const page = Math.max(1, Number.parseInt(one(params.page), 10) || 1);
 
   let results: Paginated<SearchResult> | null = null;
+  const tooShort = `${SEARCH_MIN}글자 이상 입력해 주세요.`;
   let notice = "";
-  if (q.length === 1) notice = "두 글자 이상으로 검색해 주세요.";
+  let outOfRange = false;
+  if (q && q.length < SEARCH_MIN) notice = tooShort;
   else if (q) {
     try {
       results = await publicApi.search(q, page);
     } catch (error) {
       if (error instanceof BackendError && error.status === 429) notice = "검색 요청이 많습니다. 잠시 뒤에 다시 시도해 주세요.";
-      else if (error instanceof BackendError && error.status === 400) notice = "검색어를 확인해 주세요. 두 글자 이상 입력해 주세요.";
-      else if (error instanceof BackendError && error.status === 404) notice = "해당 쪽의 검색 결과가 없습니다.";
+      else if (error instanceof BackendError && error.status === 400) notice = `검색어를 확인해 주세요. ${tooShort}`;
+      else if (error instanceof BackendError && error.status === 404 && page > 1) outOfRange = true;
       else throw error;
     }
   }
+
+  if (outOfRange) redirect(`/search?${new URLSearchParams({ q })}`);
 
   return (
     <div className="container-page py-8 md:py-12">

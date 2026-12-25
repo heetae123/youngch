@@ -4,8 +4,9 @@ import { Lock } from "lucide-react";
 import Link from "next/link";
 
 import { buttonClass } from "@/components/ui/Button";
-import { ErrorState } from "@/components/ui/Feedback";
+import { EmptyState, ErrorState } from "@/components/ui/Feedback";
 import { adminApi, ApiError, errorMessage } from "@/lib/api/client";
+import { hasCap, useSession } from "@/lib/cms/session";
 import { useResource } from "@/lib/cms/useResource";
 
 /** GET 하나를 useResource 로 감싼다. path 가 null 이면 부르지 않는다. */
@@ -23,6 +24,23 @@ export function NoPermission({ message, href, label }: { message: string; href: 
         {label}
       </Link>
     </div>
+  );
+}
+
+/** 고를 게시판이 없을 때. 아직 하나도 없고 만들 수 있는 사람이면 만드는 곳으로, 아니면 권한을 요청하도록 안내한다. */
+export function NoBoards({ none, what = "게시판", denied }: { none: boolean; what?: string; denied: string }) {
+  const { me } = useSession();
+  if (!none || !hasCap(me, "board.manage")) return <NoPermission message={`${denied} 담당자에게 권한을 요청해 주세요.`} href="/cms" label="대시보드" />;
+  return (
+    <EmptyState
+      title={`아직 ${what}이 없습니다.`}
+      description={`게시판 설정에서 ${what}을 먼저 만들어 주세요.`}
+      action={
+        <Link href="/cms/boards" className={buttonClass("primary")}>
+          게시판 설정으로 가기
+        </Link>
+      }
+    />
   );
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { Copy } from "lucide-react";
 import { useState } from "react";
 import type { FormEvent } from "react";
 
@@ -55,11 +56,66 @@ function FormError({ text }: { text?: string }) {
   ) : null;
 }
 
+/**
+ * 만들거나 재설정한 직후에만 볼 수 있는 임시 비밀번호. 창을 닫으면 다시 볼 수 없으므로 복사해서 전하게 한다.
+ * "확인"이 아닌 길(바깥 클릭·Esc·X)로 닫을 때 아직 복사하지 않았으면 한 번 묻는다.
+ */
+function IssuedDialog({ title, username, password, onDone }: { title: string; username: string; password: string; onDone: () => void }) {
+  const toast = useToast();
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(password);
+      setCopied(true);
+      toast.success("임시 비밀번호를 복사했습니다.");
+    } catch {
+      toast.error("복사하지 못했습니다. 비밀번호 글자를 직접 선택해서 복사해 주세요.");
+    }
+  };
+  const close = () => {
+    if (copied || window.confirm("임시 비밀번호를 적어 두었나요? 이 창을 닫으면 다시 볼 수 없습니다.")) onDone();
+  };
+  return (
+    <Dialog
+      open
+      title={title}
+      onClose={close}
+      guard={false}
+      footer={
+        <Button variant="primary" onClick={onDone}>
+          확인
+        </Button>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <Note tone="warn">
+          이 창을 닫으면 임시 비밀번호를 <strong>다시 볼 수 없습니다.</strong> 지금 복사하거나 적어서 본인에게 전해 주세요.
+        </Note>
+        <dl className="flex flex-col gap-3 rounded-lg border border-line bg-paper p-4">
+          <div>
+            <dt className="text-sm font-semibold text-muted">아이디</dt>
+            <dd className="select-all break-all text-lg font-semibold">{username}</dd>
+          </div>
+          <div>
+            <dt className="text-sm font-semibold text-muted">임시 비밀번호</dt>
+            <dd className="select-all break-all font-mono text-lg font-semibold">{password}</dd>
+          </div>
+        </dl>
+        <Button className="self-start" icon={<Copy className="size-4" aria-hidden />} onClick={() => void copy()}>
+          임시 비밀번호 복사
+        </Button>
+        <p className="text-sm text-muted">처음 로그인하면 새 비밀번호로 바꾸게 됩니다.</p>
+      </div>
+    </Dialog>
+  );
+}
+
 export function CreateUserDialog({ roles, onClose, onSaved }: { roles: AdminRole[]; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [form, setForm] = useState({ username: "", display_name: "", email: "", password: "", role_codes: [] as string[] });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [issued, setIssued] = useState<{ username: string; password: string } | null>(null);
   const change = (patch: Partial<typeof form>) => {
     setForm((current) => ({ ...current, ...patch }));
     setErrors({});
@@ -78,8 +134,8 @@ export function CreateUserDialog({ roles, onClose, onSaved }: { roles: AdminRole
     setBusy(true);
     try {
       await adminApi.post("/users", { ...form, username: form.username.trim(), display_name: form.display_name.trim(), email: form.email.trim() });
-      toast.success("계정을 만들었습니다. 임시 비밀번호를 본인에게 전해 주세요.");
-      onSaved();
+      toast.success("계정을 만들었습니다.");
+      setIssued({ username: form.username.trim(), password: form.password });
     } catch (error) {
       const fields = fieldMessages(error);
       setErrors(Object.keys(fields).length ? fields : { form: accountError(error) });
@@ -88,6 +144,8 @@ export function CreateUserDialog({ roles, onClose, onSaved }: { roles: AdminRole
       setBusy(false);
     }
   };
+
+  if (issued) return <IssuedDialog title="계정을 만들었습니다" {...issued} onDone={onSaved} />;
 
   return (
     <Dialog
@@ -193,6 +251,7 @@ export function ResetPasswordDialog({ user, onClose, onSaved }: { user: AdminUse
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [issued, setIssued] = useState(false);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -203,8 +262,8 @@ export function ResetPasswordDialog({ user, onClose, onSaved }: { user: AdminUse
     setBusy(true);
     try {
       await adminApi.post(`/users/${user.id}/set-password`, { new_password: password });
-      toast.success("임시 비밀번호로 바꿨습니다. 본인에게 전해 주세요.");
-      onSaved();
+      toast.success("임시 비밀번호로 바꿨습니다.");
+      setIssued(true);
     } catch (error) {
       const fields = fieldMessages(error);
       setErrors(Object.keys(fields).length ? fields : { form: accountError(error) });
@@ -213,6 +272,8 @@ export function ResetPasswordDialog({ user, onClose, onSaved }: { user: AdminUse
       setBusy(false);
     }
   };
+
+  if (issued) return <IssuedDialog title="비밀번호를 바꿨습니다" username={user.username} password={password} onDone={onSaved} />;
 
   return (
     <Dialog

@@ -4,7 +4,7 @@
 
 ## 준비
 
-- 백엔드(`http://127.0.0.1:8010`)와 프런트(`http://localhost:3010`)가 떠 있어야 합니다. 테스트는 서버를 켜거나 끄지 않습니다.
+- 백엔드(`http://127.0.0.1:8010`)와 프런트(`http://localhost:3000`)가 떠 있어야 합니다. 테스트는 서버를 켜거나 끄지 않습니다.
 - 시드 데이터(`seed_demo`)가 들어 있어야 합니다. 계정: `admin`, `manager`, `youth`.
 - `@playwright/test` 와 chromium 설치.
 
@@ -20,7 +20,7 @@ npm run typecheck
 | 환경 변수 | 뜻 | 기본값 |
 |---|---|---|
 | `YCH_E2E_PASSWORD` | 시드 계정 비밀번호(필수, 파일에 적지 않음) | 없음 |
-| `YCH_E2E_BASE_URL` | 프런트 주소 | `http://localhost:3010` |
+| `YCH_E2E_BASE_URL` | 프런트 주소 | `http://localhost:3000` |
 | `YCH_E2E_API_URL` | 백엔드 주소 | `http://127.0.0.1:8010` |
 
 로그인 세션은 `tests/.auth/` 에 저장해 다음 실행에서 다시 씁니다(로그인은 IP 당 분당 10회 제한). 지우면 새로 로그인합니다.
@@ -34,6 +34,7 @@ npm run typecheck
 | `e2e/cms-auth.spec.ts` | 로그인 전환·오류 문구·원래 화면 복귀, 부서 편집자의 메뉴·직접 접근·API 거부 |
 | `e2e/cms-page-journey.spec.ts` | A01·A02·A03·A05: 페이지 만들기 → 모바일 미리보기 → 게시 → 메뉴 연결 → 수정 → 이전 버전 복원 → 정리 |
 | `e2e/cms-post-journey.spec.ts` | 공지 첨부 게시·수정·게시 취소, 수정 충돌, 설교 영상 |
+| `e2e/cms-keep-input.spec.ts` | 쓰던 내용 지키기: 뒤로 가기(다시 연 화면 포함)·새로 고침·창 바깥 누르기·로그인 끊김·게시 취소, 목록의 마지막 쪽 |
 | `e2e/cms-abuse.spec.ts` | 권한 상승·자기 비활성화, 임시 비밀번호·비활성 세션, SEO 로 파일 공개 우회, 리디렉션, 재전송 |
 
 `test.fail()` 로 표시한 테스트는 알려진 제품 결함입니다. 고쳐지면 "예상 밖 통과"로 실패하니 표시를 지워 주세요.

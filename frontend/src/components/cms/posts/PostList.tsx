@@ -3,7 +3,7 @@
 import { FilePlus2, Pin, PinOff, Search, Trash2, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { CmsPageHeader } from "@/components/cms/CmsShell";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
@@ -18,7 +18,7 @@ import type { AdminBoard, AdminPostListItem, Paginated } from "@/lib/api/types";
 import { COPY, POST_COPY } from "@/lib/copy";
 import { formatDate } from "@/lib/format";
 
-import { LoadError, NoPermission, useGet } from "./shared";
+import { LoadError, NoBoards, useGet } from "./shared";
 
 const STATUS_FILTERS = [
   { value: "", label: "전체" },
@@ -41,7 +41,11 @@ export function PostList({ videos = false }: { videos?: boolean }) {
     return (
       <>
         <CmsPageHeader title={title} />
-        <NoPermission message={videos ? "담당하는 영상 게시판이 없습니다." : "담당하는 게시판이 없습니다. 담당자에게 권한을 요청해 주세요."} href="/cms" label="대시보드" />
+        {videos ? (
+          <NoBoards none={!boards.data.some((board) => board.type === "video")} what="영상 게시판" denied="담당하는 영상 게시판이 없습니다." />
+        ) : (
+          <NoBoards none={boards.data.length === 0} denied="담당하는 게시판이 없습니다." />
+        )}
       </>
     );
   }
@@ -81,6 +85,15 @@ function Posts({ boards, videos, title }: { boards: AdminBoard[]; videos: boolea
     }
     router.replace(next.size ? `${base}?${next}` : base, { scroll: false });
   };
+
+  // 마지막 쪽의 글이 빠져 그 쪽이 없어지면 서버는 404 를 준다. 오류 화면 대신 첫 쪽을 보여 준다.
+  const pageGone = page > 1 && list.error instanceof ApiError && list.error.status === 404;
+  useEffect(() => {
+    if (!pageGone) return;
+    const next = new URLSearchParams(window.location.search);
+    next.delete("page");
+    router.replace(next.size ? `${base}?${next}` : base, { scroll: false });
+  }, [pageGone, base, router]);
 
   const [busy, setBusy] = useState<number | null>(null);
   const [unpublishing, setUnpublishing] = useState<AdminPostListItem | null>(null);
@@ -166,7 +179,9 @@ function Posts({ boards, videos, title }: { boards: AdminBoard[]; videos: boolea
 
       {board?.access === "restricted" ? <p className="mb-4 rounded-lg border border-danger/30 bg-danger/5 px-4 py-2 text-danger">{POST_COPY.restrictedBoard}.</p> : null}
 
-      {list.error ? (
+      {pageGone ? (
+        <Spinner />
+      ) : list.error ? (
         <LoadError error={list.error} onRetry={list.reload} denied="게시글을 볼 권한이 없습니다." back={{ href: "/cms", label: "대시보드" }} />
       ) : !list.data ? (
         <Spinner />

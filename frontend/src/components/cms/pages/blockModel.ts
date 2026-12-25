@@ -2,8 +2,9 @@
  * 블록 편집 상태 ↔ API 설정(config) 변환과, 화면에 보여 줄 사람 말 요약·필수 항목 안내.
  * 최종 검증은 서버가 한다(backend/apps/cms/blocks.py). 여기 안내는 저장 전에 빠뜨린 것을 알려 주는 용도다.
  */
-import type { AdminBlock, BlockType } from "@/lib/api/types";
+import type { AdminBlock, BlockType, BlockTypeDef } from "@/lib/api/types";
 import { ApiError } from "@/lib/api/client";
+import { limits, schemaAt } from "@/lib/cms/schema";
 import { BLOCK_LABEL } from "@/lib/copy";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -21,8 +22,16 @@ export function newUid(): string {
   return `b${sequence}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-/** 단 나누기 안에 넣을 수 있는 블록 */
-export const CHILD_TYPES: BlockType[] = ["text", "image", "button", "video"];
+export type BlockTypes = Map<BlockType, BlockTypeDef>;
+
+/** 이 블록 종류의 서버 schema 에서 한도를 읽는다. 예: blockLimits(types, "people", "items.[].name").maxLength */
+export const blockLimits = (types: BlockTypes, type: BlockType, path: string) => limits(types.get(type)?.schema, path);
+
+/** 단 나누기 안에 넣을 수 있는 블록(서버 schema 의 종류 목록). */
+export function childTypes(types: BlockTypes): BlockType[] {
+  const listed = schemaAt(types.get("columns")?.schema, "columns.[].blocks.[].type")?.enum;
+  return Array.isArray(listed) ? listed.filter((type): type is BlockType => types.has(type as BlockType)) : [];
+}
 
 export function toEditorBlock(block: AdminBlock): EditorBlock {
   const config = structuredClone(block.config) as Config;
@@ -142,7 +151,7 @@ export function summarize(block: { type: BlockType; config: Config }, boards: Ma
 }
 
 /** 저장하면 서버가 거절할, 빠뜨린 항목을 사람 말로 */
-export function problems(block: { type: BlockType; config: Config }): string[] {
+export function problems(block: { type: BlockType; config: Config }, types: BlockTypes): string[] {
   const c = block.config;
   const out: string[] = [];
   const items: Config[] = Array.isArray(c.items) ? c.items : [];
@@ -170,7 +179,10 @@ export function problems(block: { type: BlockType; config: Config }): string[] {
       if (!videoIdFrom(c.video_id ?? "")) out.push("YouTube 영상 주소를 확인해 주세요.");
       break;
     case "button":
-      if (!items.length) out.push("버튼을 1개 이상 추가해 주세요.");
+      {
+        const least = blockLimits(types, "button", "items").minItems ?? 0;
+        if (items.length < least) out.push(`버튼을 ${least}개 이상 추가해 주세요.`);
+      }
       each((item) => [blank(item.label) ? "버튼 문구" : "", blank(item.href) ? "연결 주소" : ""].filter(Boolean));
       break;
     case "board_latest":
@@ -187,9 +199,12 @@ export function problems(block: { type: BlockType; config: Config }): string[] {
       each((item) => (blank(item.name) ? ["이름"] : []));
       break;
     case "history":
-      each((item) =>
-        [!(Number(item.year) >= 1800 && Number(item.year) <= 2200) ? "연도(1800~2200)" : "", blank(item.text) ? "내용" : ""].filter(Boolean),
-      );
+      {
+        const { min, max } = blockLimits(types, "history", "items.[].year");
+        const yearOk = (value: unknown) => !blank(value) && Number(value) >= (min ?? -Infinity) && Number(value) <= (max ?? Infinity);
+        const yearLabel = min !== undefined && max !== undefined ? `연도(${min}~${max})` : "연도";
+        each((item) => [yearOk(item.year) ? "" : yearLabel, blank(item.text) ? "내용" : ""].filter(Boolean));
+      }
       break;
     case "map":
       if (blank(c.address)) out.push("주소를 입력해 주세요.");
@@ -201,7 +216,7 @@ export function problems(block: { type: BlockType; config: Config }): string[] {
     case "columns":
       (c.columns ?? []).forEach((column: { blocks: EditorBlock[] }, columnIndex: number) =>
         column.blocks.forEach((child) =>
-          problems(child).forEach((message) => out.push(`${columnIndex + 1}단 ${BLOCK_LABEL[child.type]}: ${message}`)),
+          problems(child, types).forEach((message) => out.push(`${columnIndex + 1}단 ${BLOCK_LABEL[child.type]}: ${message}`)),
         ),
       );
       break;

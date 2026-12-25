@@ -17,7 +17,8 @@ type Errors = Partial<Record<"old_password" | "new_password" | "confirm", string
 const EMPTY = { old_password: "", new_password: "", confirm: "" };
 
 export function AccountForm() {
-  const { me, refresh } = useSession();
+  const { me, config, refresh } = useSession();
+  const minLength = config.password_min_length;
   const toast = useToast();
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState<Errors>({});
@@ -33,7 +34,7 @@ export function AccountForm() {
     event.preventDefault();
     const next: Errors = {};
     if (!form.old_password) next.old_password = "지금 쓰는 비밀번호를 입력해 주세요.";
-    if (form.new_password.length < 10) next.new_password = "새 비밀번호는 10자 이상이어야 합니다.";
+    if (form.new_password.length < minLength) next.new_password = `새 비밀번호는 ${minLength}자 이상이어야 합니다.`;
     if (form.confirm !== form.new_password) next.confirm = "새 비밀번호와 똑같이 입력해 주세요.";
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -77,7 +78,7 @@ export function AccountForm() {
             {/* 비밀번호 관리 도구가 어느 계정인지 알 수 있게 */}
             <input type="text" name="username" autoComplete="username" value={me.username} readOnly hidden />
             <TextField label="지금 비밀번호" type="password" autoComplete="current-password" value={form.old_password} onChange={set("old_password")} error={errors.old_password} />
-            <TextField label="새 비밀번호" type="password" autoComplete="new-password" value={form.new_password} onChange={set("new_password")} error={errors.new_password} hint="10자 이상. 숫자만으로 만들거나 흔한 비밀번호는 쓸 수 없습니다." />
+            <TextField label="새 비밀번호" type="password" autoComplete="new-password" value={form.new_password} onChange={set("new_password")} error={errors.new_password} hint={`${minLength}자 이상. 숫자만으로 만들거나 흔한 비밀번호는 쓸 수 없습니다.`} />
             <TextField label="새 비밀번호 한 번 더" type="password" autoComplete="new-password" value={form.confirm} onChange={set("confirm")} error={errors.confirm} />
             <Button type="submit" variant="primary" busy={busy} className="self-start">
               비밀번호 바꾸기

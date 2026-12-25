@@ -6,7 +6,16 @@ export function PendingTag() {
   return <span className="shrink-0 rounded-full border border-line bg-soft px-2 py-0.5 text-xs font-medium text-ink">준비 중</span>;
 }
 
-export function MenuLink({ node, current, className = "", onNavigate }: { node: MenuNode; current?: string | null; className?: string; onNavigate?: () => void }) {
+interface Props {
+  node: MenuNode;
+  current?: string | null;
+  className?: string;
+  /** 한 줄로만 보이고 넘치면 줄인다(머리말의 대메뉴) */
+  oneLine?: boolean;
+  onNavigate?: () => void;
+}
+
+export function MenuLink({ node, current, className = "", oneLine = false, onNavigate }: Props) {
   if (!node.href) return null;
   const active = samePath(node.href, current ?? null);
   return (
@@ -18,7 +27,9 @@ export function MenuLink({ node, current, className = "", onNavigate }: { node: 
       onClick={onNavigate}
       className={`tap flex items-center gap-2 rounded-lg px-3 py-2 leading-snug hover:bg-soft ${active ? "bg-soft font-bold text-primary" : "text-ink"} ${className}`}
     >
-      <span className="min-w-0">{node.label}</span>
+      <span className={oneLine ? "truncate" : "min-w-0"} title={oneLine ? node.label : undefined}>
+        {node.label}
+      </span>
       {node.restricted && <PendingTag />}
     </SiteLink>
   );

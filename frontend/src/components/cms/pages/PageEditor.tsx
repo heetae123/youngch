@@ -13,19 +13,18 @@ import { ErrorState, Spinner } from "@/components/ui/Feedback";
 import { TextField } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
 import { adminApi, ApiError, errorMessage } from "@/lib/api/client";
-import type { AdminAsset, AdminBoard, AdminMenuNode, AdminPageDetail, BlockTypeDef, RevisionItem } from "@/lib/api/types";
+import type { AdminAsset, AdminMenuNode, AdminPageDetail, BoardOption, BlockTypeDef, RevisionItem } from "@/lib/api/types";
 import { hasCap, useSession } from "@/lib/cms/session";
+import { useLeaveGuard } from "@/lib/cms/useLeaveGuard";
 import { COPY, PAGE_COPY } from "@/lib/copy";
 
 import { BlockList } from "./BlockList";
 import { friendlyError, splitErrors, toEditorBlock, toPayload } from "./blockModel";
 import type { EditorBlock } from "./blockModel";
 import { HistoryDialog } from "./HistoryDialog";
-import { fetchHomeSlug } from "./home";
 import { cleanPath, PATH_HINT, pathProblem } from "./paths";
 import { PreviewFrame } from "./PreviewFrame";
 import { SettingsPanel } from "./SettingsPanel";
-import { useLeaveGuard } from "./useLeaveGuard";
 
 interface Form {
   title: string;
@@ -64,8 +63,7 @@ export function PageEditor({ pageId, justCreated }: { pageId: number; justCreate
   const toast = useToast();
   const [editor, setEditor] = useState<Editor | null>(null);
   const [types, setTypes] = useState<BlockTypeDef[]>([]);
-  const [boards, setBoards] = useState<AdminBoard[]>([]);
-  const [homeSlug, setHomeSlug] = useState<string | null>(null);
+  const [boards, setBoards] = useState<BoardOption[]>([]);
   const [linked, setLinked] = useState<boolean | null>(null);
   const [failure, setFailure] = useState<{ status: number; message: string } | null>(null);
   const [reload, setReload] = useState(0);
@@ -89,15 +87,13 @@ export function PageEditor({ pageId, justCreated }: { pageId: number; justCreate
           adminApi.get<AdminPageDetail>(`/pages/${pageId}`),
           adminApi.get<BlockTypeDef[]>("/block-types"),
         ]);
-        const [boardList, home, menus] = await Promise.all([
-          adminApi.get<AdminBoard[]>("/boards").catch(() => [] as AdminBoard[]),
-          fetchHomeSlug(),
+        const [boardList, menus] = await Promise.all([
+          adminApi.get<BoardOption[]>("/boards/options").catch(() => [] as BoardOption[]),
           adminApi.get<{ items: AdminMenuNode[] }>("/menus").catch(() => null),
         ]);
         if (cancelled) return;
         setTypes(typeList);
         setBoards(boardList);
-        setHomeSlug(home);
         setLinked(menus ? menuLinks(menus.items, pageId) : null);
         setEditor(fromDetail(detail));
         setFailure(null);
@@ -142,7 +138,7 @@ export function PageEditor({ pageId, justCreated }: { pageId: number; justCreate
   const { page, form, assets } = editor;
   const locked = conflict !== null;
   const readOnly = !page.can_edit;
-  const isHome = page.slug === homeSlug;
+  const isHome = page.is_home;
   const address = isHome ? "/" : page.path;
   const publishable = dirty || page.has_unpublished_changes || page.status !== "published";
 
@@ -437,7 +433,7 @@ export function PageEditor({ pageId, justCreated }: { pageId: number; justCreate
         </div>
       </Dialog>
 
-      {historyOpen ? <HistoryDialog pageId={page.id} canPublish={page.can_publish && !locked} onClose={() => setHistoryOpen(false)} onRestore={restore} /> : null}
+      {historyOpen ? <HistoryDialog pageId={page.id} canPublish={page.can_publish && !locked} live={page.status === "published"} onClose={() => setHistoryOpen(false)} onRestore={restore} /> : null}
       {routeOpen ? (
         <RouteDialog
           pageId={page.id}
@@ -452,10 +448,11 @@ export function PageEditor({ pageId, justCreated }: { pageId: number; justCreate
 
 function RouteDialog({ pageId, path, onClose, onSaved }: { pageId: number; path: string | null; onClose: () => void; onSaved: (detail: AdminPageDetail) => void }) {
   const toast = useToast();
+  const { config } = useSession();
   const [value, setValue] = useState(path ?? "/");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const problem = pathProblem(value);
+  const problem = pathProblem(value, config.reserved_prefixes);
 
   const save = async () => {
     setBusy(true);

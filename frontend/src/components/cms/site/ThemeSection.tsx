@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { SelectField } from "@/components/ui/Field";
 import { adminApi } from "@/lib/api/client";
 import type { AdminTheme, ThemeTokens } from "@/lib/api/types";
+import { RADIUS } from "@/lib/site/theme";
 
 import { SectionForm } from "./SectionForm";
 import { useSection } from "./useSection";
@@ -19,19 +20,7 @@ const COLORS = [
   ["color_text", "글자색", "본문 글자"],
 ] as const;
 
-/** 처음 디자인의 값(app/globals.css 와 같음). */
-const DESIGN_DEFAULTS: ThemeTokens = {
-  color_primary: "#22405f",
-  color_accent: "#96631a",
-  color_bg: "#faf8f3",
-  color_surface: "#ffffff",
-  color_text: "#1c2430",
-  font_heading: "serif",
-  radius: "md",
-};
-
 const HEX = /^#[0-9a-fA-F]{6}$/;
-const RADIUS = { none: "0px", sm: "6px", md: "10px", lg: "18px" } as const;
 
 function luminance(hex: string): number {
   const channel = (start: number) => {
@@ -55,9 +44,12 @@ export function ThemeSection({ theme, onDirty }: { theme: AdminTheme; onDirty: (
     async (tokens, revision) => toEntry(await adminApi.patch<AdminTheme>("/theme", { tokens, revision })),
   );
   const tokens = section.draft as ThemeTokens;
+  // 처음 디자인의 값은 서버가 알려 준다(theme.defaults). 미리보기의 모서리는 방문자 화면과 같은 값(RADIUS)을 쓴다.
+  const defaults = theme.defaults;
+  const radius = RADIUS[tokens.radius ?? defaults.radius];
   const color = (name: (typeof COLORS)[number][0]) => {
     const value = tokens[name] ?? "";
-    return HEX.test(value) ? value : (DESIGN_DEFAULTS[name] as string);
+    return HEX.test(value) ? value : defaults[name];
   };
   const invalid = COLORS.some(([name]) => !HEX.test(tokens[name] ?? ""));
 
@@ -76,11 +68,11 @@ export function ThemeSection({ theme, onDirty }: { theme: AdminTheme; onDirty: (
         ))}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <SelectField label="제목 글꼴" value={tokens.font_heading ?? "serif"} onChange={(event) => section.set("font_heading", event.target.value)}>
+        <SelectField label="제목 글꼴" value={tokens.font_heading ?? defaults.font_heading} onChange={(event) => section.set("font_heading", event.target.value)}>
           <option value="serif">명조(차분한 느낌)</option>
           <option value="sans">고딕(또렷한 느낌)</option>
         </SelectField>
-        <SelectField label="모서리 둥글기" value={tokens.radius ?? "md"} onChange={(event) => section.set("radius", event.target.value)}>
+        <SelectField label="모서리 둥글기" value={tokens.radius ?? defaults.radius} onChange={(event) => section.set("radius", event.target.value)}>
           <option value="none">각지게</option>
           <option value="sm">조금 둥글게</option>
           <option value="md">보통</option>
@@ -88,16 +80,16 @@ export function ThemeSection({ theme, onDirty }: { theme: AdminTheme; onDirty: (
         </SelectField>
       </div>
 
-      <div aria-label="미리보기" role="group" className="border border-line p-4" style={{ background: color("color_bg"), color: color("color_text"), borderRadius: RADIUS[tokens.radius ?? "md"] }}>
+      <div aria-label="미리보기" role="group" className="border border-line p-4" style={{ background: color("color_bg"), color: color("color_text"), borderRadius: radius }}>
         <p className="text-sm font-semibold" style={{ color: color("color_accent") }}>
           미리보기
         </p>
-        <p className={`text-xl font-bold ${tokens.font_heading === "sans" ? "font-sans" : "font-heading"}`} style={{ color: color("color_primary") }}>
+        <p className={`text-xl font-bold ${(tokens.font_heading ?? defaults.font_heading) === "sans" ? "font-sans" : "font-heading"}`} style={{ color: color("color_primary") }}>
           주일 예배 안내
         </p>
-        <div className="mt-2 p-3" style={{ background: color("color_surface"), borderRadius: RADIUS[tokens.radius ?? "md"] }}>
+        <div className="mt-2 p-3" style={{ background: color("color_surface"), borderRadius: radius }}>
           <p>말씀과 기도로 함께하는 예배에 초대합니다.</p>
-          <span className="mt-2 inline-block px-4 py-2 font-semibold" style={{ background: color("color_primary"), color: "#ffffff", borderRadius: RADIUS[tokens.radius ?? "md"] }}>
+          <span className="mt-2 inline-block px-4 py-2 font-semibold" style={{ background: color("color_primary"), color: "#ffffff", borderRadius: radius }}>
             오시는 길
           </span>
         </div>
@@ -116,7 +108,7 @@ export function ThemeSection({ theme, onDirty }: { theme: AdminTheme; onDirty: (
         </div>
       ) : null}
 
-      <Button className="self-start" onClick={() => section.setDraft({ ...DESIGN_DEFAULTS } as Values)}>
+      <Button className="self-start" onClick={() => section.setDraft({ ...defaults } as Values)}>
         처음 디자인 색으로 채우기
       </Button>
     </SectionForm>

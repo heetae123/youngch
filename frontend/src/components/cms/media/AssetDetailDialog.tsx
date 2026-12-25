@@ -28,7 +28,7 @@ interface Props {
 }
 
 export function AssetDetailDialog({ assetId, onClose, onChanged, onDeleted }: Props) {
-  // 저장하지 않은 설명이 있으면 닫기 전에 확인한다.
+  // 저장하지 않은 설명이 있으면 닫기 전에 확인한다. 저장했는지까지 아는 이 확인만 쓰고, Dialog 의 공통 확인은 끈다.
   const [dirty, setDirty] = useState(false);
   const close = () => {
     if (dirty && !window.confirm(COPY.unsavedLeave)) return false;
@@ -37,7 +37,7 @@ export function AssetDetailDialog({ assetId, onClose, onChanged, onDeleted }: Pr
     return true;
   };
   return (
-    <Dialog open={!!assetId} title="파일 정보" onClose={close} wide>
+    <Dialog open={!!assetId} title="파일 정보" onClose={close} guard={false} wide>
       {assetId ? <Detail key={assetId} id={assetId} onDirty={setDirty} onChanged={onChanged} onDeleted={() => { setDirty(false); onDeleted(); }} /> : null}
     </Dialog>
   );

@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { BACKEND_URL } from "@/lib/env";
+
 /**
  * 공개 주소의 HTTP 상태를 만든다(P07·P09): 301/308 이동, 403 제한, 404 없음, 410 삭제.
  * 판정은 백엔드 /public/resolve 가 하고, 여기서는 상태 코드로 옮기기만 한다.
  */
-const BACKEND = (process.env.BACKEND_INTERNAL_URL ?? "http://127.0.0.1:8010").replace(/\/$/, "");
-
 type Resolved =
   | { kind: "home" | "page" | "board" | "post" | "gone" | "not_found" }
   | { kind: "redirect"; location: string; status: number }
@@ -24,7 +24,7 @@ export async function proxy(request: NextRequest) {
 
   let target: Resolved;
   try {
-    const url = new URL(`${BACKEND}/api/v1/public/resolve`);
+    const url = new URL(`${BACKEND_URL}/api/v1/public/resolve`);
     url.searchParams.set("path", decode(request.nextUrl.pathname));
     url.searchParams.set("query", request.nextUrl.search.slice(1));
     const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(3000) });
@@ -57,7 +57,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // 정적 파일은 확장자로 거른다. 구형 주소(/board/list.do 등)는 통과시켜야 하므로 '점 포함' 전체를 빼지 않는다.
+  // 안내 화면(/ych-status)은 빼지 않는다. 주소로 직접 열면 없는 주소로 답해야 한다.
   matcher: [
-    "/((?!api(?:/|$)|cms(?:/|$)|_next/|ych-status(?:/|$)|search(?:/|$)|sitemap\\.xml$|robots\\.txt$|.*\\.(?:ico|png|jpe?g|gif|svg|webp|avif|css|js|map|woff2?|webmanifest)$).*)",
+    "/((?!api(?:/|$)|cms(?:/|$)|_next/|search(?:/|$)|sitemap\\.xml$|robots\\.txt$|.*\\.(?:ico|png|jpe?g|gif|svg|webp|avif|css|js|map|woff2?|webmanifest)$).*)",
   ],
 };

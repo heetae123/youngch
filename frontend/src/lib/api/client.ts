@@ -31,6 +31,13 @@ export class ApiError extends Error {
 }
 
 const ADMIN_BASE = "/api/v1/admin";
+const SIGNED_OUT = "ych:signed-out";
+
+/** 로그인이 끊긴 채로 요청하면(401) 알려 준다. 관리 화면 틀이 다시 로그인하는 창을 띄운다. */
+export function onSignedOut(listener: () => void): () => void {
+  window.addEventListener(SIGNED_OUT, listener);
+  return () => window.removeEventListener(SIGNED_OUT, listener);
+}
 
 function readCookie(name: string): string | null {
   const match = document.cookie.split("; ").find((row) => row.startsWith(`${name}=`));
@@ -82,6 +89,7 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
     /* 본문 없음 */
   }
   if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event(SIGNED_OUT));
     throw new ApiError(response.status, (data as ApiErrorBody | null)?.error ?? null);
   }
   return data as T;

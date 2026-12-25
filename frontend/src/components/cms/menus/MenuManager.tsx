@@ -13,8 +13,7 @@ import { EmptyState, Spinner } from "@/components/ui/Feedback";
 import { SelectField } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
 import { adminApi, ApiError } from "@/lib/api/client";
-import type { AdminBoard, AdminMenuNode, AdminPageListItem } from "@/lib/api/types";
-import { fetchAll } from "@/lib/cms/fetchAll";
+import type { AdminMenuNode, BoardOption, PageOption } from "@/lib/api/types";
 import { hasCap, useSession } from "@/lib/cms/session";
 import { LoadError, NoPermission } from "@/lib/cms/states";
 import { useResource } from "@/lib/cms/useResource";
@@ -36,7 +35,7 @@ function Manager() {
   const toast = useToast();
   const { data, error, reload, setData } = useResource(
     async () => {
-      const [tree, pages, boards] = await Promise.all([getTree(), fetchAll<AdminPageListItem>("/pages"), adminApi.get<AdminBoard[]>("/boards")]);
+      const [tree, pages, boards] = await Promise.all([getTree(), adminApi.get<PageOption[]>("/pages/options"), adminApi.get<BoardOption[]>("/boards/options")]);
       return { tree, pages, boards };
     },
     "menus",
@@ -227,6 +226,7 @@ function SortableList({ list, parentId, actions, closed, onOpen, onReorder }: Li
 }
 
 function MoveDialog({ tree, node, busy, onClose, onMove }: { tree: AdminMenuNode[]; node: AdminMenuNode; busy: boolean; onClose: () => void; onMove: (parentId: number | null) => void }) {
+  const { config } = useSession();
   const [target, setTarget] = useState<number | "">(node.parent_id ?? "");
   return (
     <Dialog
@@ -244,7 +244,7 @@ function MoveDialog({ tree, node, busy, onClose, onMove }: { tree: AdminMenuNode
     >
       <SelectField label="옮길 곳" value={target} hint="옮긴 메뉴는 그 묶음의 맨 아래에 놓입니다. 하위 메뉴도 함께 옮겨집니다." onChange={(event) => setTarget(event.target.value ? Number(event.target.value) : "")}>
         <option value="">맨 위(대메뉴)</option>
-        {parentOptions(tree, node).map((option) => (
+        {parentOptions(tree, node, config.menu_max_depth).map((option) => (
           <option key={option.id} value={option.id}>
             {option.label}
           </option>

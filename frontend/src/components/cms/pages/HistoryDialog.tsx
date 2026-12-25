@@ -16,13 +16,15 @@ import { formatDateTime } from "@/lib/format";
 interface Props {
   pageId: number;
   canPublish: boolean;
+  /** 지금 방문자에게 게시 중인 페이지인가. 게시를 취소했으면 false */
+  live: boolean;
   onClose: () => void;
   /** 성공하면 true */
   onRestore: (revision: RevisionItem) => Promise<boolean>;
 }
 
 /** 변경 기록. 열 때마다 새로 읽는다(부모가 열려 있을 때만 그린다). */
-export function HistoryDialog({ pageId, canPublish, onClose, onRestore }: Props) {
+export function HistoryDialog({ pageId, canPublish, live, onClose, onRestore }: Props) {
   const [items, setItems] = useState<RevisionItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -101,7 +103,7 @@ export function HistoryDialog({ pageId, canPublish, onClose, onRestore }: Props)
                 <div className="min-w-0">
                   <p className="flex flex-wrap items-center gap-2">
                     <strong>버전 {revision.version}</strong>
-                    {revision.is_published ? <Badge tone="success">현재 게시 중</Badge> : null}
+                    {revision.is_published ? live ? <Badge tone="success">현재 게시 중</Badge> : <Badge>마지막으로 게시한 버전</Badge> : null}
                     {!revision.frozen_at ? <Badge tone="warn">작성 중인 초안</Badge> : null}
                     {revision.restored_from_version ? <Badge tone="info">버전 {revision.restored_from_version}에서 복원</Badge> : null}
                   </p>

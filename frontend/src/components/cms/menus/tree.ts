@@ -1,7 +1,5 @@
 import type { AdminMenuNode } from "@/lib/api/types";
 
-export const MAX_DEPTH = 3;
-
 export function flatten(nodes: AdminMenuNode[], depth = 1, trail: string[] = []): { node: AdminMenuNode; depth: number; trail: string[] }[] {
   return nodes.flatMap((node) => [{ node, depth, trail: [...trail, node.label] }, ...flatten(node.children, depth + 1, [...trail, node.label])]);
 }
@@ -11,12 +9,12 @@ export function height(node: AdminMenuNode): number {
   return 1 + Math.max(0, ...node.children.map(height));
 }
 
-/** 이 메뉴를 넣어도 3단계를 넘지 않는 상위 메뉴 후보. */
-export function parentOptions(tree: AdminMenuNode[], moving: AdminMenuNode | null): { id: number; label: string }[] {
+/** 이 메뉴를 넣어도 최대 단계(maxDepth, 서버 설정 menu_max_depth)를 넘지 않는 상위 메뉴 후보. */
+export function parentOptions(tree: AdminMenuNode[], moving: AdminMenuNode | null, maxDepth: number): { id: number; label: string }[] {
   const own = new Set(moving ? flatten([moving]).map((item) => item.node.id) : []);
   const size = moving ? height(moving) : 1;
   return flatten(tree)
-    .filter((item) => !own.has(item.node.id) && item.depth + size <= MAX_DEPTH)
+    .filter((item) => !own.has(item.node.id) && item.depth + size <= maxDepth)
     .map((item) => ({ id: item.node.id, label: item.trail.join(" › ") }));
 }
 

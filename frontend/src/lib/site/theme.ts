@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import type { ThemeTokens } from "@/lib/api/types";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
-const RADIUS = { none: "0px", sm: "6px", md: "10px", lg: "16px" } as const;
+export const RADIUS = { none: "0px", sm: "6px", md: "10px", lg: "16px" } as const;
 
 /** 관리자 테마 설정 → --ych-* 변수. #rrggbb 형식만 받는다. */
 export function themeStyle(theme: ThemeTokens | undefined): CSSProperties {

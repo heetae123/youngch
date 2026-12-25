@@ -48,10 +48,17 @@ export function useSection(initial: Entry, load: () => Promise<Entry>, save: (va
     setBusy(true);
     setErrors({});
     setMessage(null);
+    const sent = draft;
     try {
-      const saved = await save(draft, base.revision);
+      const saved = await save(sent, base.revision);
       setBase(saved);
-      setDraft(saved.value);
+      // 저장하는 동안 더 고친 칸은 덮어쓰지 않는다(그 칸은 아직 저장 전으로 남는다).
+      setDraft((current) => {
+        if (current === sent) return saved.value;
+        const next = { ...saved.value };
+        for (const name of Object.keys(current)) if (!same(current[name], sent[name])) next[name] = current[name];
+        return next;
+      });
       setConflict(false);
       setMerged(false);
       toast.success("저장했습니다. 홈페이지에 바로 반영됩니다.");

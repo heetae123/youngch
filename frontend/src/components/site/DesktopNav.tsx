@@ -5,10 +5,10 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import type { MenuNode } from "@/lib/api/types";
-import { findTrail } from "@/lib/site/menu";
+import { findTrail, menuPath } from "@/lib/site/menu";
 import { MenuLink } from "./MenuLink";
 
-/** 데스크톱 대메뉴: 마우스를 올리거나 클릭·Enter 로 펼치고, Esc·초점 이탈로 닫는다. */
+/** 데스크톱 대메뉴: 마우스를 올리거나 클릭·Enter 로 펼치고, Esc·초점 이탈로 닫는다. 한 줄에 다 들어가지 않으면 줄을 바꾼다. */
 export function DesktopNav({ items }: { items: MenuNode[] }) {
   const pathname = usePathname();
   // 열림 상태에 열 때의 주소를 함께 둔다 → 화면을 옮기면 저절로 닫힌다.
@@ -16,7 +16,8 @@ export function DesktopNav({ items }: { items: MenuNode[] }) {
   const openId = state && state.path === pathname ? state.id : null;
   const root = useRef<HTMLElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const activeTop = findTrail(items, pathname)[0]?.id;
+  const here = menuPath(pathname);
+  const activeTop = findTrail(items, here)[0]?.id;
 
   const cancel = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -40,7 +41,7 @@ export function DesktopNav({ items }: { items: MenuNode[] }) {
     <nav
       ref={root}
       aria-label="주 메뉴"
-      className="hidden h-full lg:block"
+      className="hidden min-w-0 self-stretch lg:flex"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) close();
       }}
@@ -51,12 +52,12 @@ export function DesktopNav({ items }: { items: MenuNode[] }) {
         }
       }}
     >
-      <ul className="flex h-full items-stretch">
+      <ul className="flex min-w-0 flex-wrap justify-end">
         {items.map((top) => {
           if (top.children.length === 0) {
             return (
-              <li key={top.id} className="flex items-center">
-                <MenuLink node={top} current={pathname} className="font-semibold" />
+              <li key={top.id} className="flex min-w-0 items-center">
+                <MenuLink node={top} current={here} className="min-w-0 font-semibold" oneLine />
               </li>
             );
           }
@@ -66,7 +67,7 @@ export function DesktopNav({ items }: { items: MenuNode[] }) {
           return (
             <li
               key={top.id}
-              className="flex items-stretch"
+              className="flex min-w-0 items-stretch"
               onPointerEnter={(event) => {
                 if (event.pointerType !== "mouse") return;
                 cancel();
@@ -83,11 +84,13 @@ export function DesktopNav({ items }: { items: MenuNode[] }) {
                 data-menu={top.id}
                 aria-expanded={open}
                 aria-controls={`mega-${top.id}`}
+                aria-current={activeTop === top.id ? "true" : undefined}
+                title={top.label}
                 onClick={() => setState(open && !state?.byHover ? null : { id: top.id, path: pathname, byHover: false })}
-                className={`tap relative flex cursor-pointer items-center gap-1 px-3 font-semibold hover:text-primary xl:px-4 ${open || activeTop === top.id ? "text-primary" : "text-ink"}`}
+                className={`tap relative flex min-w-0 cursor-pointer items-center gap-1 px-3 font-semibold hover:text-primary xl:px-4 ${open || activeTop === top.id ? "text-primary" : "text-ink"}`}
               >
-                <span className="whitespace-nowrap">{top.label}</span>
-                <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+                <span className="truncate">{top.label}</span>
+                <ChevronDown className={`size-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
                 <span className={`absolute inset-x-3 bottom-0 h-[3px] rounded-t ${activeTop === top.id ? "bg-accent" : "bg-transparent"}`} aria-hidden />
               </button>
               <div id={`mega-${top.id}`} hidden={!open} className="absolute inset-x-0 top-full border-y border-line bg-surface shadow-lg">
@@ -96,12 +99,12 @@ export function DesktopNav({ items }: { items: MenuNode[] }) {
                     <ul className="w-52">
                       {top.href && (
                         <li>
-                          <MenuLink node={{ ...top, label: `${top.label} 처음` }} current={pathname} onNavigate={close} />
+                          <MenuLink node={{ ...top, label: `${top.label} 처음` }} current={here} onNavigate={close} />
                         </li>
                       )}
                       {direct.map((leaf) => (
                         <li key={leaf.id}>
-                          <MenuLink node={leaf} current={pathname} onNavigate={close} />
+                          <MenuLink node={leaf} current={here} onNavigate={close} />
                         </li>
                       ))}
                     </ul>
@@ -112,12 +115,12 @@ export function DesktopNav({ items }: { items: MenuNode[] }) {
                       <ul className={group.children.length > 5 ? "grid grid-cols-2 gap-x-2" : ""}>
                         {group.href && (
                           <li>
-                            <MenuLink node={{ ...group, label: `${group.label} 처음` }} current={pathname} onNavigate={close} />
+                            <MenuLink node={{ ...group, label: `${group.label} 처음` }} current={here} onNavigate={close} />
                           </li>
                         )}
                         {group.children.map((leaf) => (
                           <li key={leaf.id}>
-                            <MenuLink node={leaf} current={pathname} onNavigate={close} />
+                            <MenuLink node={leaf} current={here} onNavigate={close} />
                           </li>
                         ))}
                       </ul>
