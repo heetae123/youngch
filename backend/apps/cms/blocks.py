@@ -56,6 +56,10 @@ def is_safe_href(value: str) -> bool:
     return not _UNSAFE_LINK_CHARS.search(value) and is_safe_link(value)
 
 
+#: 공백만으로는 채울 수 없는 글자 항목의 JSON Schema pattern.
+NOT_BLANK = r"\S"
+
+
 def schema_messages(schema: dict[str, Any], value: Any) -> list[str]:
     def describe(error: SchemaError) -> str:
         where = ".".join(str(part) for part in error.absolute_path) or "설정"
@@ -70,6 +74,10 @@ def schema_messages(schema: dict[str, Any], value: Any) -> list[str]:
         if rule == "required":
             missing = [name for name in expected if name not in instance]
             return f"{where}: 필수 항목이 없습니다 ({', '.join(missing)})."
+        if rule == "pattern" and expected == NOT_BLANK:
+            return f"{where}: 비워 둘 수 없습니다."
+        if rule == "enum":
+            return f"{where}: {', '.join(map(str, expected))} 중 하나여야 합니다."
         if rule in {"maxLength", "maxItems", "maximum"}:
             return f"{where}: 허용 범위를 넘었습니다(최대 {error.validator_value})."
         if rule in {"minLength", "minItems", "minimum"}:
@@ -321,7 +329,11 @@ BLOCK_TYPES: dict[str, BlockType] = {
                     _obj(
                         {
                             "blocks": _arr(
-                                _obj({"type": _str(40), "config": {"type": "object"}}, ("type", "config")), 10
+                                _obj(
+                                    {"type": _enum(*COLUMN_CHILD_TYPES), "config": {"type": "object"}},
+                                    ("type", "config"),
+                                ),
+                                10,
                             )
                         },
                         ("blocks",),
@@ -452,8 +464,6 @@ def _check_columns(config: dict[str, Any]) -> None:
     for column in config["columns"]:
         children = []
         for child in column["blocks"]:
-            if child["type"] not in COLUMN_CHILD_TYPES:
-                raise _fail(f"단 나누기 안에는 {', '.join(COLUMN_CHILD_TYPES)} 블록만 넣을 수 있습니다.")
             children.append({"type": child["type"], "config": validate_block(child["type"], child["config"])})
         column["blocks"] = children
 

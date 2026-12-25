@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import os
-import secrets
-import string
 from argparse import ArgumentParser
 from typing import Any
 
@@ -13,6 +11,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from rest_framework.exceptions import APIException
 
+from apps.accounts.passwords import temporary_password
 from apps.boards.models import Board, Post
 from apps.cms.models import Menu, Page
 from apps.core.seed import assets
@@ -24,12 +23,6 @@ from apps.core.seed.runner import Seeder, SeedError
 from apps.media.models import MediaAsset
 
 PASSWORD_ENV = "YCH_SEED_PASSWORD"  # noqa: S105 - 환경 변수 이름이며 비밀 값이 아니다
-LOGIN_URL = "http://localhost:3010/cms"
-
-
-def _random_password() -> str:
-    alphabet = string.ascii_letters + string.digits + "!@#%^*-_"
-    return "".join(secrets.choice(alphabet) for _ in range(20))
 
 
 class Command(BaseCommand):
@@ -56,7 +49,7 @@ class Command(BaseCommand):
                 raise CommandError("삭제 작업입니다. 확인하려면 --yes 를 함께 지정해 주세요.")
 
         given = options["password"] or os.environ.get(PASSWORD_ENV)
-        password = given or _random_password()
+        password = given or temporary_password()
         seeder = Seeder(password=password, with_accounts=environment == "dev")
         try:
             with transaction.atomic():
@@ -89,4 +82,4 @@ class Command(BaseCommand):
             ).count(),
         }
         self.stdout.write("현재 합계: " + ", ".join(f"{name} {count}" for name, count in totals.items()))
-        self.stdout.write(f"관리자 로그인: {LOGIN_URL}")
+        self.stdout.write(f"관리자 로그인: {settings.PUBLIC_SITE_URL}/cms")

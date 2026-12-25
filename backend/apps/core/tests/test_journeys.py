@@ -227,6 +227,9 @@ def test_delegated_editor_abuse_cases(chief: APIClient, root: APIClient) -> None
     user_id = ok(root.post(f"{A}/users", account), 201)["id"]
     editor = APIClient()
     ok(editor.post(f"{A}/auth/login", {"username": "youth", "password": PASSWORD}))
+    # 남이 정해 준 비밀번호로는 아무것도 할 수 없다. 먼저 바꾼다.
+    assert editor.get(f"{A}/posts").status_code == 403
+    ok(editor.post(f"{A}/auth/password", {"old_password": PASSWORD, "new_password": f"{PASSWORD}-mine"}), 204)
 
     mine = new_post(editor, board, "내 글")
     # 역할 분리: 작성자는 자기 글을 게시할 수 없다.

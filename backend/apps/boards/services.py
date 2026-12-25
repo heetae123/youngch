@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from datetime import date, datetime
 from typing import Any
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import F, Max
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -83,6 +83,15 @@ def _set_board_path(board: Board, path: str) -> None:
         raise ValidationError({"path": [str(m) for m in exc.messages]}) from exc
 
 
+def _save_board(board: Board) -> None:
+    board.full_clean()
+    try:
+        with transaction.atomic():
+            board.save()
+    except IntegrityError:  # 같은 slug 를 동시에 저장한 경우
+        raise ValidationError({"slug": ["이미 사용 중인 slug 입니다."]}) from None
+
+
 @transaction.atomic
 def create_board(
     *,
@@ -108,8 +117,7 @@ def create_board(
         requirement_id=requirement_id,
         settings=validate_settings(settings, board_type=type),
     )
-    board.full_clean()
-    board.save()
+    _save_board(board)
     if path:
         _set_board_path(board, path)
     audit.record(
@@ -134,6 +142,9 @@ def update_board(board: Board, *, actor: User | None, **changes: Any) -> Board:
     if opens_access or activates:
         _require_publisher(actor)
     _check_json(changes.get("settings"), "settings")
+    if changes.get("type", locked.type) != locked.type and Post.objects.filter(board=locked).exists():
+        # 설교 정보·목록 모양이 종류를 따라가므로, 글이 있는데 바꾸면 이미 쓴 내용이 화면에서 사라진다.
+        raise _invalid("type", "글이 있는 게시판의 종류는 바꿀 수 없습니다.")
     changed: list[str] = []
     for field in _BOARD_FIELDS:
         if field in changes and getattr(locked, field) != changes[field]:
@@ -144,8 +155,7 @@ def update_board(board: Board, *, actor: User | None, **changes: Any) -> Board:
         if merged != locked.settings:
             locked.settings = merged
             changed.append("settings")
-    locked.full_clean()
-    locked.save()
+    _save_board(locked)
     if changes.get("path"):
         _set_board_path(locked, changes["path"])
         changed.append("path")

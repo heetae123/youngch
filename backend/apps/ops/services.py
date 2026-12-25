@@ -5,26 +5,21 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
-import shutil
-import subprocess
 import tarfile
 import tempfile
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-import psycopg
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage, default_storage
-from django.db import connection, connections
+from django.core.management.color import no_style
+from django.db import connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.models import Count, Q, QuerySet, Sum
 from django.utils import timezone
-from psycopg import sql
 
 from apps.accounts import permissions
 from apps.accounts.models import Role, User
@@ -34,6 +29,8 @@ from apps.cms.models import Menu, Page, PageRevision
 from apps.media.models import MediaAsset
 from apps.seo.services import board_paths, page_paths
 
+from . import engines
+from .engines import BackupError
 from .models import BackupCatalog
 
 logger = logging.getLogger(__name__)
@@ -41,10 +38,6 @@ logger = logging.getLogger(__name__)
 PENDING_LIMIT = 50
 #: 복원 검증 때 건수를 대조하는 주요 테이블.
 KEY_MODELS = (User, Role, Page, PageRevision, Board, Post, PostRevision, Menu, MediaAsset, AuditLog)
-
-
-class BackupError(Exception):
-    """백업·복원을 진행할 수 없는 상황. 메시지는 운영자에게 그대로 보여 준다."""
 
 
 # --- 상태 점검 ----------------------------------------------------------------
@@ -198,50 +191,6 @@ def dashboard(user: User) -> dict[str, Any]:
 # --- 백업·복원 ----------------------------------------------------------------
 
 
-def _pg_tool(name: str) -> str:
-    found = shutil.which(name)
-    if found is None:
-        raise BackupError(
-            f"{name} 를 찾을 수 없습니다. PostgreSQL 17 클라이언트 도구를 설치하고 PATH 에 추가해 주세요."
-        )
-    return found
-
-
-def _db_settings() -> dict[str, Any]:
-    return settings.DATABASES["default"]
-
-
-def _conn_args() -> list[str]:
-    db = _db_settings()
-    return ["--no-password", "--host", str(db["HOST"]), "--port", str(db["PORT"]), "--username", str(db["USER"])]
-
-
-def _run_pg(args: list[str]) -> None:
-    """비밀번호는 하위 프로세스의 PGPASSWORD 로만 전달한다(명령행·로그에 남기지 않음)."""
-    env = {**os.environ, "PGPASSWORD": str(_db_settings()["PASSWORD"])}
-    try:
-        subprocess.run(args, check=True, env=env, capture_output=True)  # noqa: S603 - 고정 도구 + 인자 목록
-    except subprocess.CalledProcessError as exc:
-        detail = exc.stderr.decode("utf-8", "replace").strip()[-500:]
-        raise BackupError(f"{Path(args[0]).stem} 실행에 실패했습니다: {detail}") from None
-
-
-def _pg_connect(dbname: str, **kwargs: Any) -> psycopg.Connection[Any]:
-    db = _db_settings()
-    return psycopg.connect(
-        host=db["HOST"], port=db["PORT"], user=db["USER"], password=db["PASSWORD"], dbname=dbname, **kwargs
-    )
-
-
-def _table_counts(conn: psycopg.Connection[Any], tables: list[str]) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for table in tables:
-        row = conn.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))).fetchone()
-        assert row is not None
-        counts[table] = int(row[0])
-    return counts
-
-
 def _sha256(path: Path) -> str:
     with path.open("rb") as handle:
         return hashlib.file_digest(handle, "sha256").hexdigest()
@@ -257,20 +206,6 @@ def _entry_file(entry: BackupCatalog) -> Path:
     if not path.is_relative_to(root):
         raise BackupError("백업 경로가 백업 폴더 밖을 가리킵니다.")
     return path
-
-
-def _dump_database(target: Path) -> dict[str, Any]:
-    pg_dump = _pg_tool("pg_dump")
-    name = str(_db_settings()["NAME"])
-    # 건수 기록과 덤프가 같은 시점을 보도록 스냅샷을 공유한다.
-    with _pg_connect(name) as conn:
-        conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
-        row = conn.execute("SELECT pg_export_snapshot()").fetchone()
-        assert row is not None
-        counts = _table_counts(conn, [model._meta.db_table for model in KEY_MODELS])
-        args = [pg_dump, "--format=custom", f"--snapshot={row[0]}", f"--file={target}", *_conn_args()]
-        _run_pg([*args, f"--dbname={name}"])
-    return {"tables": counts}
 
 
 def _media_root() -> Path:
@@ -292,22 +227,26 @@ def _archive_media(target: Path) -> dict[str, Any]:
     return {"file_count": count}
 
 
-def create_backup(kind: str, *, user: User | None = None) -> BackupCatalog:
+def create_backup(kind: str, *, user: User | None = None, note: str = "") -> BackupCatalog:
     if kind not in BackupCatalog.Kind.values:
         raise BackupError("백업 종류는 db 또는 media 입니다.")
     is_db = kind == BackupCatalog.Kind.DATABASE
     stamp = timezone.localtime().strftime("%Y%m%d-%H%M%S")
-    suffix = "dump" if is_db else "tar.gz"
-    relative = f"{kind}/youngch-{kind}-{stamp}-{uuid.uuid4().hex[:6]}.{suffix}"
+    suffix = engines.current().SUFFIX if is_db else ".tar.gz"
+    relative = f"{kind}/youngch-{kind}-{stamp}-{uuid.uuid4().hex[:6]}{suffix}"
     target = Path(settings.BACKUP_ROOT) / relative
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
-        meta: dict[str, Any] = _dump_database(target) if is_db else _archive_media(target)
+        meta: dict[str, Any]
+        if is_db:
+            meta = {"tables": engines.current().dump(target, [model._meta.db_table for model in KEY_MODELS])}
+        else:
+            meta = _archive_media(target)
         _sidecar(target).write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     except BaseException:
         target.unlink(missing_ok=True)
         raise
-    note = "주요 테이블 건수 기록" if is_db else f"파일 {meta['file_count']}개"
+    note = note or ("주요 테이블 건수 기록" if is_db else f"파일 {meta['file_count']}개")
     return BackupCatalog.objects.create(
         kind=kind,
         path=relative,
@@ -316,19 +255,6 @@ def create_backup(kind: str, *, user: User | None = None) -> BackupCatalog:
         note=note,
         created_by=user,
     )
-
-
-@contextmanager
-def _temporary_database() -> Iterator[str]:
-    name = f"ych_verify_{uuid.uuid4().hex[:12]}"
-    current = str(_db_settings()["NAME"])
-    with _pg_connect(current, autocommit=True) as admin:
-        admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(name)))
-    try:
-        yield name
-    finally:
-        with _pg_connect(current, autocommit=True) as admin:
-            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
 def _check_file(entry: BackupCatalog) -> tuple[Path, dict[str, Any]]:
@@ -341,27 +267,6 @@ def _check_file(entry: BackupCatalog) -> tuple[Path, dict[str, Any]]:
     if not sidecar.is_file():
         raise BackupError("백업 검증 정보(JSON) 파일이 없습니다.")
     return path, json.loads(sidecar.read_text(encoding="utf-8"))
-
-
-def _verify_database(path: Path, expected: dict[str, int]) -> None:
-    pg_restore = _pg_tool("pg_restore")
-    with _temporary_database() as name:
-        _run_pg(
-            [
-                pg_restore,
-                "--no-owner",
-                "--no-privileges",
-                "--exit-on-error",
-                *_conn_args(),
-                f"--dbname={name}",
-                str(path),
-            ]
-        )
-        with _pg_connect(name) as conn:
-            actual = _table_counts(conn, list(expected))
-    if actual != expected:
-        diff = {t: (expected[t], actual[t]) for t in expected if expected[t] != actual[t]}
-        raise BackupError(f"복원한 건수가 백업 시점과 다릅니다(기대, 실제): {diff}")
 
 
 def _verify_media(path: Path, expected_count: int) -> None:
@@ -385,16 +290,21 @@ def verify_backup(entry: BackupCatalog) -> str | None:
 
     도구가 없는 것은 백업의 결함이 아니므로 상태를 바꾸지 않고 BackupError 를 낸다.
     """
-    if entry.kind == BackupCatalog.Kind.DATABASE:
-        _pg_tool("pg_restore")
+    is_db = entry.kind == BackupCatalog.Kind.DATABASE
+    if is_db:
+        engines.current(Path(entry.path)).require_tools()
     reason: str | None = None
     try:
         path, meta = _check_file(entry)
-        if entry.kind == BackupCatalog.Kind.DATABASE:
-            _verify_database(path, meta["tables"])
+        if is_db:
+            expected: dict[str, int] = meta["tables"]
+            actual = engines.current().trial_restore(path, list(expected))
+            if actual != expected:
+                diff = {t: (expected[t], actual[t]) for t in expected if expected[t] != actual[t]}
+                raise BackupError(f"복원한 건수가 백업 시점과 다릅니다(기대, 실제): {diff}")
         else:
             _verify_media(path, meta["file_count"])
-    except (BackupError, psycopg.Error, ValueError, KeyError) as exc:
+    except (BackupError, ValueError, KeyError) as exc:
         reason = str(exc)
     entry.verify_status = BackupCatalog.VerifyStatus.FAILED if reason else BackupCatalog.VerifyStatus.PASSED
     entry.verified_at = timezone.now()
@@ -402,16 +312,44 @@ def verify_backup(entry: BackupCatalog) -> str | None:
     return reason
 
 
+def _restore_database(entry: BackupCatalog, path: Path) -> str:
+    """DB 를 되돌린다. 되돌리기 직전 상태도 백업해 두므로 잘못 복원했어도 다시 돌아올 수 있다."""
+    engine = engines.current(path)
+    engine.require_tools()
+    safety = create_backup(BackupCatalog.Kind.DATABASE, note=f"#{entry.pk} 복원 직전 자동 백업")
+    # 백업 목록도 DB 안에 있어 함께 과거로 돌아간다. 그 뒤에 만든 백업을 잃지 않게 다시 적어 넣는다.
+    known = list(BackupCatalog.objects.values())
+    engine.restore(path)
+    message = f"데이터베이스를 복원했습니다. 복원 직전 상태는 백업 #{safety.pk} 로 남겼습니다."
+    if has_pending_migrations():
+        return (
+            f"{message} 백업의 DB 구조가 지금 코드보다 오래됐습니다. manage.py migrate 를 실행해 주세요. "
+            f"그 전에 만든 백업은 목록에 없을 수 있으니 {settings.BACKUP_ROOT} 폴더를 확인해 주세요."
+        )
+    _keep_catalog(known)
+    return message
+
+
+@transaction.atomic
+def _keep_catalog(rows: Iterable[Mapping[str, Any]]) -> None:
+    users = set(User.objects.values_list("pk", flat=True))
+    BackupCatalog.objects.all().delete()
+    for row in rows:
+        creator = row["created_by_id"] if row["created_by_id"] in users else None
+        BackupCatalog.objects.create(**{**row, "created_by_id": creator})
+        # created_at 은 저장할 때 지금 시각으로 채워지므로 원래 시각을 다시 적는다.
+        BackupCatalog.objects.filter(pk=row["id"]).update(created_at=row["created_at"])
+    # 번호를 직접 넣었으므로 다음 자동 번호를 맞춘다(PostgreSQL 만 필요하고, SQLite 에서는 할 일이 없다).
+    with connection.cursor() as cursor:
+        for statement in connection.ops.sequence_reset_sql(no_style(), [BackupCatalog]):
+            cursor.execute(statement)
+
+
 def restore_backup(entry: BackupCatalog) -> str:
     """현재 DB 또는 파일 저장소를 백업 내용으로 덮어쓴다. 확인 절차는 호출자(CLI)의 책임."""
     path, _ = _check_file(entry)
     if entry.kind == BackupCatalog.Kind.DATABASE:
-        pg_restore = _pg_tool("pg_restore")
-        name = str(_db_settings()["NAME"])
-        connections.close_all()
-        options = ["--clean", "--if-exists", "--no-owner", "--no-privileges", "--single-transaction", "--exit-on-error"]
-        _run_pg([pg_restore, *options, *_conn_args(), f"--dbname={name}", str(path)])
-        return f"데이터베이스 '{name}' 를 복원했습니다."
+        return _restore_database(entry, path)
 
     root = _media_root()
     root.parent.mkdir(parents=True, exist_ok=True)
@@ -420,10 +358,19 @@ def restore_backup(entry: BackupCatalog) -> str:
             archive.extractall(staging, filter="data")
         extracted = Path(staging) / "media"
         extracted.mkdir(exist_ok=True)
-        previous = ""
-        if root.exists():
-            old = root.with_name(f"{root.name}.before-restore-{uuid.uuid4().hex[:8]}")
+        if not root.exists():
+            extracted.rename(root)
+            return "파일 저장소를 복원했습니다."
+        old = root.with_name(f"{root.name}.before-restore-{uuid.uuid4().hex[:8]}")
+        try:
             root.rename(old)
-            previous = f" 기존 파일은 {old} 에 보관했습니다."
-        extracted.rename(root)
-    return f"파일 저장소를 복원했습니다.{previous}"
+            try:
+                extracted.rename(root)
+            except OSError:
+                old.rename(root)  # 파일이 하나도 없는 사이트로 남기지 않는다.
+                raise
+        except OSError as exc:
+            raise BackupError(
+                f"다른 프로그램이 파일 폴더를 쓰고 있어 바꾸지 못했습니다. 기존 파일은 그대로입니다: {exc}"
+            ) from exc
+    return f"파일 저장소를 복원했습니다. 기존 파일은 {old} 에 보관했습니다."

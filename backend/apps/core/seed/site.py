@@ -1,4 +1,4 @@
-"""사이트 설정·테마·리디렉션·SEO·구형 주소 매핑 데이터."""
+"""사이트 설정·리디렉션·SEO·구형 주소 매핑 데이터."""
 
 from __future__ import annotations
 
@@ -29,14 +29,6 @@ SITE_SETTINGS: dict[str, dict[str, Any]] = {
 }
 #: home 설정은 페이지 ID 가 필요해 runner 가 따로 넣는다.
 SETTING_KEYS: tuple[str, ...] = (*SITE_SETTINGS, "home")
-
-THEME: dict[str, str] = {
-    "color_primary": "#22405f",
-    "color_accent": "#96631a",
-    "color_bg": "#faf8f3",
-    "color_surface": "#ffffff",
-    "color_text": "#1c1c1c",
-}
 
 REDIRECTS: tuple[dict[str, Any], ...] = (
     {

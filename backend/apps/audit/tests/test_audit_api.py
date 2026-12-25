@@ -72,3 +72,13 @@ def test_requires_audit_view(
     assert client_for(dept_editor).get(URL).status_code == 403
     assert client_for(make_user("nonstaff", "publisher", staff=False)).get(URL).status_code == 403
     assert client_for(publisher).get(URL).status_code == 200
+
+
+def test_actor_choices(
+    sysadmin: User, dept_editor: User, client_for: Callable[..., APIClient], make_user: Callable[..., User]
+) -> None:
+    quiet = make_user("quiet", "sysadmin")
+    client_for(sysadmin).post("/api/v1/admin/roles", {"code": "r1", "name": "r1"}, format="json")
+    assert client_for(dept_editor).get(f"{URL}/actors").status_code == 403
+    actors = client_for(quiet).get(f"{URL}/actors").json()
+    assert actors == [{"id": sysadmin.pk, "name": "sysadmin", "username": "sysadmin"}]

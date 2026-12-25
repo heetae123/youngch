@@ -47,7 +47,7 @@ def record(
         label = label or str(resource)
     return AuditLog.objects.create(
         actor=user,
-        actor_display=(user.label if user is not None else (summary or {}).get("username", "")) or "",
+        actor_display=user.label if user is not None else "",
         action=action,
         resource_type=resource_type,
         resource_id=str(resource_id or ""),

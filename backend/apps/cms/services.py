@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, transaction
 from django.db.models import F, Max
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
@@ -22,6 +22,7 @@ from apps.accounts.models import User
 from apps.audit.services import record
 from apps.boards.models import Board
 from apps.core.concurrency import bump_lock_version
+from apps.core.db import serialize_writes
 from apps.core.exceptions import ConflictError, InUseError
 from apps.media.models import MediaAsset
 from apps.media.services import extract_asset_ids, visible_assets_for
@@ -395,8 +396,7 @@ _MENU_FIELDS = (
 
 def _lock_menu_tree() -> None:
     """메뉴 변경을 직렬화한다(동시 이동으로 순환·깊이 초과가 생기지 않도록)."""
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(hashtext('cms.menu_tree'))")
+    serialize_writes("cms.menu_tree")
 
 
 def _check_tree(parents: dict[int, int | None]) -> None:

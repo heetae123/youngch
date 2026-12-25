@@ -4,6 +4,7 @@ from . import views_admin as views
 
 urlpatterns: list[URLPattern | URLResolver] = [
     path("boards", views.BoardListView.as_view(), name="boards"),
+    path("boards/options", views.BoardOptionsView.as_view(), name="board-options"),
     path("boards/<int:pk>", views.BoardDetailView.as_view(), name="board"),
     path("posts", views.PostListView.as_view(), name="posts"),
     path("posts/<int:pk>", views.PostDetailView.as_view(), name="post"),

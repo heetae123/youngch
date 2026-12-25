@@ -121,6 +121,14 @@ def can_post(user: Any, action: str, post: Post) -> bool:
     return scope == "own" and post.author_id == user.pk
 
 
+def can_delete_post(user: Any, post: Post) -> bool:
+    """게시 권한이 있거나, 한 번도 게시하지 않은 자기 글."""
+    if can_post(user, "post.publish", post):
+        return True
+    never_published = post.published_at is None and post.published_revision_id is None
+    return never_published and post.author_id == user.pk and can_post(user, "post.edit", post)
+
+
 def can_page(user: Any, action: str, page: Page | int) -> bool:
     if not is_staff_user(user):
         return False

@@ -9,7 +9,7 @@ from typing import Any
 from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.accounts.permissions import can_board, can_post, has_cap
+from apps.accounts.permissions import can_board, can_delete_post, can_post, has_cap
 from apps.core.sanitize import sanitize_html
 from apps.media.models import MediaAsset
 from apps.media.services import admin_asset_dict, asset_public_dict
@@ -74,32 +74,28 @@ def post_summary(
     attachments: list[PostAttachment],
     *,
     board_path: str | None,
-    show_author: bool = True,
     sermon: Sermon | None = None,
 ) -> dict[str, Any]:
+    """게시판 설정에서 숨긴 항목(작성자·조회수)은 여기서 None 으로 비운다."""
+    settings = effective_settings(post.board)
     cover = pick_cover(attachments)
     return {
         "id": post.pk,
         "title": revision.title,
         "path": f"{board_path}/{post.pk}" if board_path else None,
-        "author": (post.author_display or None) if show_author else None,
+        "author": (post.author_display or None) if settings["show_author"] else None,
         "published_at": _time(post.published_at),
         "pinned": post.pinned,
         "excerpt": revision.body_text[:EXCERPT_LENGTH],
         "cover": asset_public_dict(cover) if cover else None,
         "attachment_count": sum(1 for a in attachments if a.role == PostAttachment.Role.FILE),
-        "view_count": post.view_count,
+        "view_count": post.view_count if settings["show_view_count"] else None,
         "sermon": sermon_dict(sermon),
     }
 
 
-def public_post_summaries(
-    posts: Iterable[Post], *, board_path: str | None, show_author: bool = True
-) -> list[dict[str, Any]]:
-    """public_posts() 로 고른 글 목록을 PostSummary 목록으로 바꾼다(게시 리비전 기준).
-
-    게시판 설정 show_author=false 는 호출자가 show_author 를 넘기지 않아도 지켜진다.
-    """
+def public_post_summaries(posts: Iterable[Post], *, board_path: str | None) -> list[dict[str, Any]]:
+    """public_posts() 로 고른 글 목록을 PostSummary 목록으로 바꾼다(게시 리비전 기준)."""
     post_list = [post for post in posts if post.published_revision_id]
     attachments = public_attachments(post.published_revision_id for post in post_list)  # type: ignore[misc]
     sermons = {s.post_id: s for s in Sermon.objects.filter(post_id__in=[p.pk for p in post_list])}
@@ -113,7 +109,6 @@ def public_post_summaries(
                 revision,
                 attachments.get(revision.pk, []),
                 board_path=board_path,
-                show_author=show_author and effective_settings(post.board)["show_author"],
                 sermon=sermons.get(post.pk),
             )
         )
@@ -139,7 +134,6 @@ def public_post_body(
         revision,
         attachments,
         board_path=board_path,
-        show_author=effective_settings(board)["show_author"],
         sermon=sermon,
     )
     data.update(
@@ -173,6 +167,19 @@ def admin_board_dict(board: Board, *, user: User, path: str | None, post_count: 
         # 게시판을 공개·활성으로 바꿀 수 있는가(board.manage + 전역 post.publish).
         "can_change_access": has_cap(user, "board.manage") and has_cap(user, "post.publish"),
         "requirement_id": board.requirement_id,
+    }
+
+
+def board_option(board: Board, *, path: str | None) -> dict[str, Any]:
+    """고르기 목록용. 이름과 주소만 담고 설정·글 수는 담지 않는다."""
+    return {
+        "id": board.pk,
+        "slug": board.slug,
+        "name": board.name,
+        "type": board.type,
+        "status": board.status,
+        "access": board.access,
+        "path": path,
     }
 
 
@@ -246,6 +253,7 @@ def admin_post_detail(post: Post, *, user: User, board_path: str | None) -> dict
         "has_unpublished_changes": draft is not None,
         "can_edit": can_post(user, "post.edit", post),
         "can_publish": can_post(user, "post.publish", post),
+        "can_delete": post.deleted_at is None and can_delete_post(user, post),
         "editing": {
             "revision_id": editing.pk,
             "version": editing.version,

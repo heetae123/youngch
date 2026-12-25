@@ -6,6 +6,8 @@ from rest_framework import serializers
 
 from .models import Board, Post
 
+_MAX_ID = 2**63 - 1
+
 
 class BoardCreateSerializer(serializers.Serializer):
     slug = serializers.SlugField(max_length=80)
@@ -38,7 +40,7 @@ class PostContentSerializer(serializers.Serializer):
 
 
 class PostCreateSerializer(PostContentSerializer):
-    board_id = serializers.IntegerField(min_value=1)
+    board_id = serializers.IntegerField(min_value=1, max_value=_MAX_ID)
     author_display = serializers.CharField(max_length=80, allow_blank=True, required=False)
 
 
@@ -60,7 +62,7 @@ class PinSerializer(LockSerializer):
 
 
 class PostListQuerySerializer(serializers.Serializer):
-    board = serializers.IntegerField(min_value=1, required=False)
+    board = serializers.IntegerField(min_value=1, max_value=_MAX_ID, required=False)
     status = serializers.ChoiceField(choices=Post.Status.choices, required=False)
     q = serializers.CharField(max_length=100, required=False, allow_blank=True)
     has_draft = serializers.BooleanField(required=False, allow_null=True, default=None)

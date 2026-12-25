@@ -15,7 +15,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, Throttled
 from rest_framework.generics import GenericAPIView
 from rest_framework.permissions import AllowAny, BasePermission
 from rest_framework.request import Request
@@ -50,9 +50,17 @@ class CsrfRequired(BasePermission):
 
 
 class LoginUsernameThrottle(SimpleRateThrottle):
-    """아이디별 제한. IP 기준 제한은 X-Forwarded-For 위조로 우회될 수 있어 함께 건다."""
+    """아이디별 제한. 접속 주소를 바꿔 가며 한 계정의 비밀번호를 시도하는 것을 막는다.
+
+    IP 별 한도와 같으면 한 사람이 틀린 비밀번호만 계속 보내도 계정 주인까지 막히므로 그 몇 배로 둔다.
+    """
 
     scope = "login"
+    TIMES_IP_LIMIT = 5
+
+    def parse_rate(self, rate: str | None) -> tuple[int | None, int | None]:
+        count, seconds = super().parse_rate(rate)
+        return (count * self.TIMES_IP_LIMIT if count else count), seconds
 
     def get_cache_key(self, request: Request, view: APIView) -> str | None:
         data = request.data
@@ -83,6 +91,12 @@ class LoginView(APIView):
     permission_classes = [CsrfRequired]
     throttle_classes = [ScopedRateThrottle, LoginUsernameThrottle]
     throttle_scope = "login"
+
+    def check_throttles(self, request: Request) -> None:
+        """IP 제한에 걸린 요청은 아이디별 횟수에 넣지 않는다(넣으면 연타만으로 아이디별 한도까지 찬다)."""
+        for throttle in self.get_throttles():
+            if not throttle.allow_request(request, self):
+                raise Throttled(throttle.wait())
 
     @extend_schema(request=serializers.LoginSerializer, responses=serializers.MeSerializer)
     def post(self, request: Request) -> Response:
@@ -165,7 +179,8 @@ class UserListView(GenericAPIView):
     def post(self, request: Request) -> Response:
         data = serializers.UserCreateSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        user = services.create_user(actor=_actor(request), **data.validated_data)
+        # 다른 사람이 정해 준 비밀번호이므로 본인이 처음 로그인할 때 바꾸게 한다.
+        user = services.create_user(actor=_actor(request), must_change_password=True, **data.validated_data)
         record(request, "user.create", user, summary={"username": user.username, "role_codes": _role_codes(user)})
         return Response(serializers.UserSerializer(user).data, status=status.HTTP_201_CREATED)
 

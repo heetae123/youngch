@@ -9,12 +9,9 @@ from apps.cms.models import Menu
 from apps.cms.selectors import public_pages
 
 from .models import SeoMetadata, UrlRedirect, UrlRoute
-from .paths import is_safe_redirect_target, split_target
+from .paths import FRONTEND_PAGES, is_safe_redirect_target, split_target
 from .resolve import content_result, resolve_path
 from .services import board_paths, home_page_id, page_paths, redirect_target_key
-
-#: CMS 콘텐츠는 아니지만 프런트가 직접 제공하는 주소.
-_FRONTEND_PATHS = frozenset({"/search", "/sitemap.xml"})
 
 
 def _issue(severity: str, code: str, message: str, path: str) -> dict[str, str]:
@@ -54,7 +51,7 @@ def _check_redirects(entries: list[UrlRedirect]) -> list[dict[str, str]]:
                 issues.append(_issue("error", "redirect_chain", "리디렉션이 여러 번 이어집니다.", label))
             continue
         path, query = split_target(entry.target_path)
-        if path in _FRONTEND_PATHS:
+        if path in FRONTEND_PAGES:
             continue
         kind = resolve_path(path, query, record_hit=False)["kind"]
         if kind in {"not_found", "gone"}:

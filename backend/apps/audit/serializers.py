@@ -6,6 +6,8 @@ from typing import Any
 
 from rest_framework import serializers
 
+from apps.accounts.models import User
+
 from .models import AuditLog
 
 
@@ -31,6 +33,15 @@ class AuditLogSerializer(serializers.ModelSerializer):
         if entry.actor_id is None or entry.actor is None:
             return None
         return {"id": entry.actor_id, "name": entry.actor_display}
+
+
+class AuditActorSerializer(serializers.ModelSerializer):
+    name = serializers.CharField(source="label", read_only=True)
+
+    class Meta:
+        model = User
+        fields = ["id", "name", "username"]
+        read_only_fields = fields
 
 
 class AuditFilterSerializer(serializers.Serializer):

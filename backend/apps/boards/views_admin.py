@@ -23,7 +23,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
-from apps.accounts.permissions import IsStaffUser, can_board, can_post, require
+from apps.accounts.permissions import (
+    IsStaffUser,
+    accessible_page_ids,
+    can_board,
+    can_delete_post,
+    can_post,
+    has_cap,
+    require,
+)
 from apps.core.exceptions import ConflictError
 from apps.core.pagination import StandardPagination
 from apps.core.sanitize import INTERNAL_FILE_PREFIX
@@ -35,6 +43,7 @@ from .presenters import (
     admin_board_dict,
     admin_post_detail,
     admin_post_item,
+    board_option,
     public_attachments,
     public_post_body,
     revision_detail,
@@ -130,6 +139,24 @@ class BoardListView(_BoardManageOnWrite):
         return Response(_board_payload(request, [board])[0], status=status.HTTP_201_CREATED)
 
 
+class BoardOptionsView(APIView):
+    """고르기 목록. 메뉴·역할·페이지 블록에서 게시판을 고르는 사람은 글을 못 고쳐도 이름은 볼 수 있어야 한다."""
+
+    permission_classes = [IsStaffUser]
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    def get(self, request: Request) -> Response:
+        user = _user(request)
+        picks_boards = (
+            has_cap(user, "menu.manage")
+            or has_cap(user, "user.manage")
+            or accessible_page_ids(user, ("page.edit",)) != set()
+        )
+        boards = list((Board.objects.all() if picks_boards else visible_admin_boards(user)).order_by("name", "id"))
+        paths = board_paths([board.pk for board in boards])
+        return Response([board_option(board, path=paths.get(board.pk)) for board in boards])
+
+
 class BoardDetailView(_BoardManageOnWrite):
     @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request: Request, pk: int) -> Response:
@@ -218,11 +245,7 @@ class PostDetailView(APIView):
             # 확인과 삭제 사이에 게시되는 경합을 막기 위해 행을 먼저 잠근다.
             Post.objects.select_for_update().filter(pk=pk).values_list("pk", flat=True).first()
             post = _get_post(request, pk)
-            never_published_own = post.published_at is None and post.published_revision_id is None
-            never_published_own = never_published_own and post.author_id == user.pk
-            if not (
-                can_post(user, "post.publish", post) or (never_published_own and can_post(user, "post.edit", post))
-            ):
+            if not can_delete_post(user, post):
                 raise PermissionDenied()
             services.soft_delete_post(post, actor=user)
         return Response(status=status.HTTP_204_NO_CONTENT)

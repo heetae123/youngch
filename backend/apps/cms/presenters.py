@@ -53,6 +53,7 @@ def public_site() -> dict[str, Any]:
     logo = site_schema.public_image(identity.pop("logo_asset_id"))
     identity["logo"] = asset_public_dict(logo) if logo else None
     seo = values["seo"]
+    seo["default_title"] = seo["default_title"].strip() or identity["name"]
     og = site_schema.public_image(seo.pop("og_asset_id"))
     seo["og_image"] = absolute_url(public_url(og)) if og else None
 
@@ -189,7 +190,6 @@ def _hydrate(blocks: Sequence[PageBlock], *, preview: bool) -> list[dict[str, An
                 data["posts"] = public_post_summaries(
                     public_posts(board)[:count],
                     board_path=paths.get(board.pk),
-                    show_author=bool((board.settings or {}).get("show_author", True)),
                 )
         if preview and block.type == "hero":
             data["outside_window"] = _outside_window(block.config)
@@ -239,7 +239,21 @@ def open_drafts(pages: QuerySet[Page] | Sequence[Page]) -> dict[int, PageRevisio
     return {row.page_id: row for row in rows}
 
 
-def page_summary(user: User, page: Page, *, path: str | None, draft: PageRevision | None) -> dict[str, Any]:
+def page_option(page: Page, *, path: str | None, is_home: bool) -> dict[str, Any]:
+    """고르기 목록용. 이름과 주소만 담고 초안 내용·권한은 담지 않는다."""
+    return {
+        "id": page.pk,
+        "title": page.title,
+        "status": page.status,
+        "access": page.access,
+        "path": path,
+        "is_home": is_home,
+    }
+
+
+def page_summary(
+    user: User, page: Page, *, path: str | None, draft: PageRevision | None, is_home: bool
+) -> dict[str, Any]:
     return {
         "id": page.pk,
         "slug": page.slug,
@@ -253,6 +267,7 @@ def page_summary(user: User, page: Page, *, path: str | None, draft: PageRevisio
         "has_unpublished_changes": draft is not None,
         "can_edit": can_page(user, "page.edit", page),
         "can_publish": can_page(user, "page.publish", page),
+        "is_home": is_home,
     }
 
 
@@ -261,7 +276,7 @@ def page_detail(user: User, page: Page) -> dict[str, Any]:
     published = page.published_revision
     editing = draft or published
     path = page_paths([page.pk]).get(page.pk)
-    data = page_summary(user, page, path=path, draft=draft)
+    data = page_summary(user, page, path=path, draft=draft, is_home=page.pk == home_page_id())
     data["editing"] = (
         {
             "revision_id": editing.pk,

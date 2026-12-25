@@ -106,6 +106,30 @@ def test_login_throttle_not_bypassed_by_forwarded_for(monkeypatch: pytest.Monkey
     assert _login(client, "SysAdmin", HTTP_X_FORWARDED_FOR="10.0.0.99").status_code == 429
 
 
+@pytest.fixture
+def behind_proxy(settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """운영처럼 앞단 프록시가 알려 준 주소로 방문자를 구분한다. 한 곳의 한도는 분당 3회."""
+    settings.NUM_PROXIES = 1
+    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "NUM_PROXIES": 1}
+    monkeypatch.setitem(SimpleRateThrottle.THROTTLE_RATES, "login", "3/min")
+
+
+def test_one_attacker_cannot_lock_the_owner_out(behind_proxy: None, sysadmin: User) -> None:
+    client = APIClient()
+    codes = [_login(client, "sysadmin", "bad", HTTP_X_FORWARDED_FOR="203.0.113.5").status_code for _ in range(30)]
+    assert codes == [400] * 3 + [429] * 27
+    assert _login(client, "sysadmin", HTTP_X_FORWARDED_FOR="203.0.113.9").status_code == 200
+
+
+def test_guessing_one_account_from_many_places_is_stopped(behind_proxy: None, sysadmin: User) -> None:
+    client = APIClient()
+    codes = [_login(client, "sysadmin", "bad", HTTP_X_FORWARDED_FOR=f"203.0.113.{i}").status_code for i in range(17)]
+    assert codes == [400] * 15 + [429] * 2
+    # 맞는 비밀번호라도, 대소문자를 바꿔도 잠시 기다려야 한다. 다른 계정은 상관없다.
+    assert _login(client, "SysAdmin", HTTP_X_FORWARDED_FOR="198.51.100.1").status_code == 429
+    assert _login(client, "someone", "bad", HTTP_X_FORWARDED_FOR="198.51.100.2").status_code == 400
+
+
 def test_logout_invalidates_session(sysadmin: User) -> None:
     client = APIClient()
     assert _login(client, "sysadmin").status_code == 200

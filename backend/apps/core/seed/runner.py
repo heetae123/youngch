@@ -12,13 +12,13 @@ from datetime import datetime, timedelta
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 
-from apps.accounts.defaults import DEFAULT_ROLES, ensure_default_roles
+from apps.accounts.defaults import ensure_default_roles
 from apps.accounts.models import Role, User
 from apps.accounts.services import authority_of_roles, create_role, create_user, update_role
 from apps.boards.models import Board, Post
 from apps.boards.services import create_board, create_post, publish_post, save_post_draft, set_post_pinned
-from apps.cms.models import Menu, Page, SiteSetting, ThemeSetting
-from apps.cms.services import create_menu, create_page, publish_page, save_page_draft, set_site_setting, set_theme
+from apps.cms.models import Menu, Page, SiteSetting
+from apps.cms.services import create_menu, create_page, publish_page, save_page_draft, set_site_setting
 from apps.legacy.models import LegacyIdMap
 from apps.media.models import MediaAsset
 from apps.media.services import store_upload
@@ -89,9 +89,7 @@ class Seeder:
 
     def _accounts_before_content(self) -> None:
         if self.with_accounts:
-            codes = [spec["code"] for spec in DEFAULT_ROLES]
-            if Role.objects.filter(code__in=codes).count() != len(codes):
-                ensure_default_roles()
+            ensure_default_roles()
             for username, display_name, role_codes in ACCOUNTS:
                 if YOUTH_ROLE not in role_codes:
                     self._account(username, display_name, role_codes)
@@ -279,10 +277,6 @@ class Seeder:
         self._count("사이트 설정", created=not has_home)
         if not has_home:
             set_site_setting("home", {"page_id": self._pages[HOME_SLUG].pk}, actor=self.actor)
-        has_theme = ThemeSetting.objects.filter(key="default").exists()
-        self._count("사이트 설정", created=not has_theme)
-        if not has_theme:
-            set_theme(site.THEME, actor=self.actor)
 
     def _seed_redirects(self) -> None:
         for data in site.REDIRECTS:

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import psycopg
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
@@ -30,7 +29,7 @@ class Command(BaseCommand):
         entry_id, path, kind = entry.pk, entry.path, entry.kind
         try:
             message = services.restore_backup(entry)
-        except (services.BackupError, OSError, psycopg.Error) as exc:
+        except (services.BackupError, OSError) as exc:
             raise CommandError(f"복원 실패: {exc}") from None
         record(
             None,

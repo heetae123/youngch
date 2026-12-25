@@ -122,13 +122,26 @@ class MeSerializer(serializers.ModelSerializer):
         return [{"page_id": p, "action": a} for p, a in pairs]
 
 
-class BoardPermissionSerializer(serializers.Serializer):
+class _GrantSerializer(serializers.Serializer):
+    """역할을 부분 수정(partial)할 때도 권한 항목 하나하나는 빠진 값 없이 적어야 한다.
+
+    DRF 의 partial 은 안쪽 serializer 까지 전해져 필수 검사를 건너뛴다.
+    """
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        missing = [name for name, field in self.fields.items() if field.required and name not in attrs]
+        if missing:
+            raise serializers.ValidationError({name: ["이 필드는 필수 항목입니다."] for name in missing})
+        return attrs
+
+
+class BoardPermissionSerializer(_GrantSerializer):
     board_id = serializers.IntegerField(min_value=1, max_value=_MAX_ID)
     action = serializers.ChoiceField(choices=BoardPermission.Action.choices)
     scope = serializers.ChoiceField(choices=BoardPermission.Scope.choices, default="all")
 
 
-class PagePermissionSerializer(serializers.Serializer):
+class PagePermissionSerializer(_GrantSerializer):
     page_id = serializers.IntegerField(min_value=1, max_value=_MAX_ID)
     action = serializers.ChoiceField(choices=ResourcePermission.Action.choices)
 

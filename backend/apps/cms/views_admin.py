@@ -4,18 +4,29 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from django.conf import settings
 from django.db.models import Q
 from rest_framework import serializers, status
-from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import BasePermission
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
-from apps.accounts.permissions import IsStaffUser, accessible_page_ids, can_page, require
+from apps.accounts.permissions import (
+    IsStaffForAccountRecovery,
+    IsStaffUser,
+    accessible_page_ids,
+    can_page,
+    has_cap,
+    require,
+)
 from apps.core.exceptions import ConflictError
 from apps.core.pagination import StandardPagination
+from apps.media.models import MediaAsset
+from apps.media.validation import MIME_TYPES, kind_of
+from apps.seo.paths import RESERVED_PREFIXES
 from apps.seo.services import page_paths
 
 from . import presenters, services, site_schema
@@ -84,6 +95,32 @@ class StaffView(APIView):
     permission_classes: list[type[BasePermission]] = [IsStaffUser]
 
 
+# --- 화면 공통값 -------------------------------------------------------------
+
+
+class ConfigView(APIView):
+    """관리 화면이 따로 적어 두지 않고 받아 쓰는 한도·규칙(계약 2.13). 비밀번호 변경 화면에서도 필요하다."""
+
+    permission_classes = [IsStaffForAccountRecovery]
+
+    def get(self, request: Request) -> Response:
+        identity = SiteSetting.objects.filter(key="identity").values_list("value", flat=True).first()
+        return Response(
+            {
+                "site_name": site_schema.normalise_value("identity", identity)["name"],
+                "upload": {
+                    "max_bytes": settings.MEDIA_MAX_UPLOAD_BYTES,
+                    "extensions": {
+                        kind: [ext for ext in MIME_TYPES if kind_of(ext) == kind] for kind in MediaAsset.Kind.values
+                    },
+                },
+                "menu_max_depth": Menu.MAX_DEPTH,
+                "password_min_length": settings.PASSWORD_MIN_LENGTH,
+                "reserved_prefixes": list(RESERVED_PREFIXES),
+            }
+        )
+
+
 # --- 사이트·테마 -------------------------------------------------------------
 
 
@@ -98,6 +135,7 @@ def _setting_dict(key: str, row: SiteSetting | None) -> dict[str, Any]:
 def _theme_dict(row: ThemeSetting | None) -> dict[str, Any]:
     return {
         "tokens": site_schema.theme_tokens(row.tokens if row else None),
+        "defaults": site_schema.THEME_DEFAULTS,
         "revision": row.revision if row else 0,
         "updated_at": row.updated_at.isoformat() if row else None,
     }
@@ -234,8 +272,12 @@ class PageListView(APIView):
         pages = cast(list[Page], paginator.paginate_queryset(queryset, request, view=self))
         paths = page_paths([p.pk for p in pages])
         drafts = presenters.open_drafts(pages)
+        home_id = presenters.home_page_id()
         return paginator.get_paginated_response(
-            [presenters.page_summary(user, p, path=paths.get(p.pk), draft=drafts.get(p.pk)) for p in pages]
+            [
+                presenters.page_summary(user, p, path=paths.get(p.pk), draft=drafts.get(p.pk), is_home=p.pk == home_id)
+                for p in pages
+            ]
         )
 
     def post(self, request: Request) -> Response:
@@ -248,6 +290,38 @@ class PageListView(APIView):
             actor=_actor(request),
         )
         return Response(presenters.page_detail(_actor(request), page), status=status.HTTP_201_CREATED)
+
+
+class PageOptionsView(StaffView):
+    """고르기 목록. 메뉴·홈 화면·역할에서 페이지를 고르는 사람은 그 페이지를 못 고쳐도 이름은 볼 수 있어야 한다."""
+
+    def get(self, request: Request) -> Response:
+        user = _actor(request)
+        queryset = Page.objects.filter(deleted_at__isnull=True).order_by("title", "id")
+        if not any(has_cap(user, capability) for capability in ("menu.manage", "site.manage", "user.manage")):
+            allowed = accessible_page_ids(user)
+            if allowed is not None:
+                queryset = queryset.filter(pk__in=allowed)
+        pages = list(queryset)
+        paths = page_paths([page.pk for page in pages])
+        home_id = presenters.home_page_id()
+        return Response([presenters.page_option(p, path=paths.get(p.pk), is_home=p.pk == home_id) for p in pages])
+
+
+class HomeNotSet(APIException):
+    status_code = status.HTTP_404_NOT_FOUND
+    default_code = "home_not_set"
+    default_detail = "홈 화면으로 지정한 페이지가 없습니다."
+
+
+class PageHomeView(StaffView):
+    """홈으로 지정한 페이지. 아직 게시하지 않았어도 열 수 있다."""
+
+    def get(self, request: Request) -> Response:
+        home_id = presenters.home_page_id()
+        if home_id is None or not Page.objects.filter(pk=home_id, deleted_at__isnull=True).exists():
+            raise HomeNotSet()
+        return Response(presenters.page_detail(_actor(request), _page_for(request, home_id, *_VIEW_ACTIONS)))
 
 
 class PageDetailView(StaffView):

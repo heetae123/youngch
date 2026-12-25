@@ -63,6 +63,15 @@ MIME_TYPES: dict[str, str] = {
     "txt": "text/plain",
     "zip": "application/zip",
 }
+
+
+def kind_of(ext: str) -> MediaAsset.Kind:
+    """허용 확장자의 분류. 사진은 글에 보이고, 문서는 첨부로 고를 수 있고, 기타(zip)는 보관만 한다."""
+    if ext in IMAGE_FORMATS:
+        return MediaAsset.Kind.IMAGE
+    return MediaAsset.Kind.OTHER if ext == "zip" else MediaAsset.Kind.DOCUMENT
+
+
 _RESERVED_CHARS = re.compile(r'[<>:"|?*]')
 
 
@@ -160,7 +169,6 @@ def validate_upload(uploaded_file: File) -> ValidatedUpload:
     height: int | None = None
     if ext in IMAGE_FORMATS:
         width, height = _inspect_image(uploaded_file, ext)
-        kind = MediaAsset.Kind.IMAGE
     else:
         uploaded_file.seek(0)
         if ext == "txt":
@@ -169,13 +177,12 @@ def validate_upload(uploaded_file: File) -> ValidatedUpload:
                 raise _fail("텍스트 파일(UTF-8 또는 CP949)이 아닙니다.")
         elif not uploaded_file.read(8).startswith(DOCUMENT_MAGIC[ext]):
             raise _fail("파일 내용이 확장자와 다릅니다.")
-        kind = MediaAsset.Kind.OTHER if ext == "zip" else MediaAsset.Kind.DOCUMENT
     uploaded_file.seek(0)
 
     return ValidatedUpload(
         ext=f".{ext}",
         mime=MIME_TYPES[ext],
-        kind=str(kind),
+        kind=str(kind_of(ext)),
         width=width,
         height=height,
         safe_filename=sanitize_filename(cleaned),

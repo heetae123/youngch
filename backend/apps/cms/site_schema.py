@@ -14,7 +14,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 
 from apps.media.models import MediaAsset
 
-from .blocks import check_json_strings, is_safe_href, schema_messages
+from .blocks import NOT_BLANK, check_json_strings, is_safe_href, schema_messages
 from .models import Page
 
 
@@ -46,7 +46,8 @@ def _strings(**lengths: int) -> SettingSpec:
 
 SITE_SETTINGS: dict[str, SettingSpec] = {
     "identity": SettingSpec(
-        _obj({"name": _str(80), "tagline": _str(200), "logo_asset_id": _NULLABLE_ASSET}),
+        # 이름이 비면 머리말의 홈 링크와 문서 제목이 빈칸이 된다.
+        _obj({"name": {**_str(80), "pattern": NOT_BLANK}, "tagline": _str(200), "logo_asset_id": _NULLABLE_ASSET}),
         {"name": "영흥교회", "tagline": "", "logo_asset_id": None},
     ),
     "contact": _strings(address=255, phone=40, fax=40, email=120, office_hours=200),
@@ -163,12 +164,14 @@ THEME_SCHEMA: dict[str, Any] = _obj(
     required=[],
 )
 
+#: 처음 디자인의 정본. 백엔드가 멈췄을 때만 쓰는 frontend/src/app/globals.css 의 값도 같아야 한다
+#: (apps/core/tests/test_frontend_copies.py 가 확인한다).
 THEME_DEFAULTS: dict[str, str] = {
-    "color_primary": "#1f2a44",
-    "color_accent": "#a8763e",
-    "color_bg": "#ffffff",
-    "color_surface": "#f6f4ef",
-    "color_text": "#1c1c1c",
+    "color_primary": "#22405f",
+    "color_accent": "#96631a",
+    "color_bg": "#faf8f3",
+    "color_surface": "#ffffff",
+    "color_text": "#1c2430",
     "font_heading": "serif",
     "radius": "md",
 }

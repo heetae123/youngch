@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import psycopg
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from apps.audit.services import record
@@ -20,7 +19,7 @@ class Command(BaseCommand):
         for kind in kinds:
             try:
                 entry = services.create_backup(kind)
-            except (services.BackupError, OSError, psycopg.Error) as exc:
+            except (services.BackupError, OSError) as exc:
                 raise CommandError(f"{kind} 백업 실패: {exc}") from None
             record(None, "backup.create", entry, label=entry.path, summary={"kind": kind, "size": entry.size})
             self.stdout.write(f"백업 #{entry.pk} [{kind}] {entry.path} ({entry.size} bytes, sha256={entry.sha256})")

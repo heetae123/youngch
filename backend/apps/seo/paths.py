@@ -8,11 +8,13 @@ from urllib.parse import parse_qsl, unquote, urlencode
 
 from django.core.exceptions import ValidationError
 
+#: 페이지·게시판은 아니지만 방문자가 여는, 프런트가 직접 그리는 주소.
+FRONTEND_PAGES: tuple[str, ...] = ("/search", "/sitemap.xml")
 #: 신규 route 로 쓸 수 없는 접두사(프런트·API·관리 화면이 사용).
 #: /board 는 구형(카야) 주소 공간(/board/6051, /board/list.do)으로 남겨 둔다.
 RESERVED_PREFIXES: tuple[str, ...] = (
-    "/api", "/cms", "/board", "/django-admin", "/_next", "/static", "/search", "/preview",
-    "/sitemap.xml", "/robots.txt", "/favicon.ico",
+    "/api", "/cms", "/board", "/django-admin", "/_next", "/static", "/preview", "/ych-status",
+    "/robots.txt", "/favicon.ico", *FRONTEND_PAGES,
 )  # fmt: skip
 _ROUTE_PATTERN = re.compile(r"^/(?:[a-z0-9가-힣][a-z0-9가-힣\-_]*)(?:/[a-z0-9가-힣][a-z0-9가-힣\-_]*)*$")
 _MAX_LENGTH = 255

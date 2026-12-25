@@ -351,16 +351,12 @@ def sitemap_urls() -> list[dict[str, str]]:
     urls: list[dict[str, str]] = []
 
     home_id = home_page_id()
-    for page in pages:
-        if page.pk == home_id:
-            urls.append({"path": "/", "lastmod": _iso(page.published_at or page.updated_at)})
-
     paths = page_paths(page.pk for page in pages)
-    urls.extend(
-        {"path": paths[page.pk], "lastmod": _iso(page.published_at or page.updated_at)}
-        for page in pages
-        if page.pk in paths
-    )
+    for page in pages:
+        # 홈으로 지정한 페이지는 따로 정한 주소가 있어도 대표 주소가 "/" 다(render_page 의 canonical 과 같다).
+        path = "/" if page.pk == home_id else paths.get(page.pk)
+        if path:
+            urls.append({"path": path, "lastmod": _iso(page.published_at or page.updated_at)})
     board_map = board_paths(board.pk for board in boards)
     urls.extend(
         {"path": board_map[board.pk], "lastmod": _iso(board.updated_at)}
@@ -418,7 +414,7 @@ def search_public(query: str) -> list[dict[str, Any]]:
     paths = page_paths(page.pk for page in pages)
     home_id = home_page_id()
     for page in pages:
-        path = paths.get(page.pk) or ("/" if page.pk == home_id else None)
+        path = "/" if page.pk == home_id else paths.get(page.pk)
         revision = page.published_revision
         if path is None or revision is None:
             continue

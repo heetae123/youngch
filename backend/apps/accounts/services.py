@@ -15,20 +15,18 @@ from typing import Any
 
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import Q
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from apps.boards.models import Board, BoardPermission
 from apps.cms.models import Page, ResourcePermission
+from apps.core.db import serialize_writes
 from apps.core.exceptions import ConflictError, InUseError
 
 from . import permissions
+from .defaults import SYSADMIN_CODE
 from .models import CAPABILITIES, Role, User, UserRole
-
-SYSADMIN_CODE = "sysadmin"
-#: 계정·역할 변경을 직렬화하는 advisory lock 키(동시 요청으로 관리자가 0명이 되는 것을 막는다).
-_ACCOUNT_LOCK_KEY = 0x59434801
 
 BoardGrant = tuple[int, str, str]  # (board_id, action, scope)
 PageGrant = tuple[int, str]  # (page_id, action)
@@ -82,9 +80,9 @@ def _require_covers(actor: User | None, authority: Authority) -> None:
 
 
 def _begin(actor: User | None) -> User | None:
-    """트랜잭션 잠금을 잡고, 작업 주체의 권한을 DB 에서 다시 읽는다."""
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [_ACCOUNT_LOCK_KEY])
+    """계정·역할 변경을 한 줄로 세우고(동시 요청으로 관리자가 0명이 되는 것을 막는다),
+    작업 주체의 권한을 DB 에서 다시 읽는다."""
+    serialize_writes("accounts")
     if actor is None:
         return None
     fresh = User.objects.get(pk=actor.pk)
@@ -95,7 +93,7 @@ def _begin(actor: User | None) -> User | None:
 
 def count_active_admins() -> int:
     """`user.manage` 를 가진 활성 관리 계정 수."""
-    admin_roles = Role.objects.filter(capabilities__contains=["user.manage"])
+    admin_roles = [role.pk for role in Role.objects.all() if "user.manage" in (role.capabilities or [])]
     return (
         User.objects.filter(is_active=True, is_staff=True)
         .filter(Q(is_superuser=True) | Q(user_roles__role__in=admin_roles))
@@ -148,6 +146,7 @@ def create_user(
     display_name: str = "",
     email: str = "",
     role_codes: Sequence[str] = (),
+    must_change_password: bool = False,
 ) -> User:
     actor = _begin(actor)
     if User.objects.filter(username__iexact=username).exists():
@@ -155,6 +154,7 @@ def create_user(
     roles = _roles_by_code(role_codes)
     _require_covers(actor, authority_of_roles(roles))
     user = User(username=username, display_name=display_name, email=email, is_staff=True, is_active=True)
+    user.must_change_password = must_change_password
     check_password_policy(password, user, "password")
     user.set_password(password)
     user.save()
@@ -220,6 +220,8 @@ def set_user_password(*, actor: User | None, user: User, new_password: str) -> U
 def change_own_password(*, user: User, old_password: str, new_password: str) -> User:
     if not user.check_password(old_password):
         raise ValidationError({"old_password": ["현재 비밀번호가 올바르지 않습니다."]})
+    if new_password == old_password:
+        raise ValidationError({"new_password": ["지금 쓰는 비밀번호와 다르게 정해 주세요."]})
     check_password_policy(new_password, user, "new_password")
     user.set_password(new_password)
     user.must_change_password = False
