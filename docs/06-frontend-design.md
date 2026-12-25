@@ -42,7 +42,7 @@ flowchart LR
     adm["/api/v1/admin<br/>세션·권한 검사"]
   end
 
-  db[(PostgreSQL)]
+  db[(DB)]
   files[(파일 저장소)]
 
   visitor --> proxy --> site
@@ -72,11 +72,26 @@ frontend/src/
 │  ├─ site/              머리글, 메뉴, 하위 화면 틀, 게시판
 │  ├─ blocks/            블록 14종 (공개 화면과 미리보기가 공유)
 │  └─ cms/               관리자 화면 조각
-└─ lib/
-   ├─ api/               types.ts · server.ts · client.ts
-   ├─ site/              메뉴·테마·SEO 도우미
-   └─ cms/               세션과 권한 판정
+├─ lib/
+│  ├─ api/               types.ts · server.ts · client.ts
+│  ├─ site/              메뉴·테마·SEO 도우미
+│  ├─ cms/               세션과 권한 판정, 입력 지키기
+│  ├─ env.ts             서버를 켤 때 읽는 환경 값
+│  ├─ limits.ts          입력 길이 한도
+│  └─ copy.ts            화면 문구
+└─ instrumentation.ts    설정이 틀리면 서버를 켜지 않는다
 ```
+
+### 값은 어디에서 오나
+
+| 값 | 정하는 곳 |
+|---|---|
+| 교회 이름·연락처·메뉴·색·글꼴 | 관리자가 CMS에서 정한다. 화면은 공개 API로 받아 쓴다 |
+| 홈페이지 주소, 백엔드 주소, 검색 노출 | 저장소 맨 위의 `.env`. 백엔드와 같은 파일을 읽는다(`scripts/next.mjs`) |
+| 업로드 한도·허용 확장자, 메뉴 깊이, 비밀번호 길이 | 서버가 정하고 CMS는 `GET /admin/config`로 받는다 |
+| 블록·사이트 설정의 글자 수와 개수 한도 | 서버의 JSON Schema를 그대로 읽는다 |
+
+백엔드가 멈춰도 화면은 떠야 해서 기본 색·교회 이름처럼 프런트에도 사본을 둔 값이 몇 개 있다. 사본이 서버 값과 달라지면 백엔드 테스트(`test_frontend_copies.py`)가 실패한다.
 
 ---
 
@@ -93,7 +108,7 @@ sequenceDiagram
   participant P as proxy.ts
   participant S as [...path]/page.tsx
   participant B as Django public API
-  participant D as PostgreSQL
+  participant D as DB
 
   V->>P: GET /news/notice
   P->>B: GET /public/resolve?path=/news/notice
@@ -217,6 +232,15 @@ flowchart TD
 | 예배 영상 | 전역 `post.edit` 또는 `post.publish` |
 | 사진·파일 | `media.upload`·`media.manage` 또는 편집을 위임받음 |
 | 메뉴·게시판 설정·사이트 설정·검색 노출·계정·이력·운영 | 각각의 관리 권한 |
+
+### 쓰던 내용 지키기
+
+| 상황 | 동작 |
+|---|---|
+| 저장하지 않고 링크·뒤로 가기·새로 고침·창 닫기 | 떠날지 먼저 묻는다 (`useLeaveGuard.ts`) |
+| 입력한 창의 바깥을 누르거나 Esc | 닫을지 먼저 묻는다 (`Dialog`) |
+| 쓰는 동안 로그인이 끊김 | 그 자리에서 다시 로그인하고 이어서 저장한다 (`SignInAgain`) |
+| 다른 사람이 먼저 저장함 | 덮어쓰지 않고 알려 준다. [아래 그림](#두-사람이-동시에-고쳤을-때) |
 
 ### 편집기 조립
 

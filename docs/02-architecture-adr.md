@@ -3,11 +3,11 @@
 - 문서 ID: YCH-ADR · 기준일: 2026-12-25
 - 상태 표기: **채택(개발 기준)** = 이 저장소의 구현이 따르는 결정. 교회 최종 승인 전이므로 "철회 조건"을 함께 적는다.
 
-## ADR-001 스택: Django + DRF + PostgreSQL / Next.js (하위계획서 P03 A안)
+## ADR-001 스택: Django + DRF / Next.js (하위계획서 P03 A안)
 
 | 항목 | 내용 |
 |---|---|
-| 결정 | 백엔드 Django 5.2 LTS + Django REST Framework, DB PostgreSQL 17, 공개 프런트·관리자 CMS는 Next.js(App Router) + TypeScript |
+| 결정 | 백엔드 Django 5.2 LTS + Django REST Framework, 공개 프런트·관리자 CMS는 Next.js(App Router) + TypeScript. DB는 [ADR-012](#adr-012-db-기본은-sqlite-postgresql은-설정으로-선택) |
 | 근거 | 검증된 인증·ORM·마이그레이션(이관 대사에 필요한 참조 무결성·트랜잭션), 서버 렌더링으로 초기 HTML에 본문·메타 포함(G06), OpenAPI로 프런트·백 병렬 개발 |
 | 단점 | 프로세스가 둘(Django, Next.js)이라 단일 서버 렌더링(B안)보다 배포·운영 부담이 크다 |
 | 대안 | B안(단일 Django 서버 렌더링): 운영 단순, 편집 UI 제약 / C안(헤드리스 CMS): CRUD 속도, 스키마·권한·이관·벤더 종속 |
@@ -26,7 +26,9 @@
 
 - 결정: 관리 API는 Django 세션 인증. 브라우저는 Next.js의 `/api/*` 프록시(rewrites)를 통해 같은 출처로 호출한다.
 - 근거: 토큰을 브라우저 저장소에 두지 않는다(HttpOnly 쿠키). 세션 만료·강제 로그아웃이 단순하다. CORS 설정이 필요 없다.
-- 보안 기본값: 세션 8시간, `SameSite=Lax`, 운영 환경에서 Secure 쿠키·HSTS, 로그인 시도 제한(기본 10회/분), 비밀번호 최소 10자 + 흔한 비밀번호 차단.
+- 보안 기본값: 세션 8시간, `SameSite=Lax`, 운영 환경에서 Secure 쿠키·HSTS, 비밀번호 최소 10자 + 흔한 비밀번호 차단.
+- 로그인 시도 제한: 접속 주소마다 분당 10회, 계정마다 그 5배. 두 한도가 같으면 한 사람이 틀린 비밀번호만 계속 보내도 계정 주인이 로그인하지 못한다.
+- 남이 정해 준 비밀번호(새 계정, 관리자 재설정)로는 비밀번호 변경 외에 아무것도 할 수 없다.
 - 일반 교인 로그인(D01)은 정책 승인 전이라 만들지 않는다. 현재 계정은 전부 관리 계정이다.
 
 ## ADR-004 권한 모델: 기본 차단 + 3층 위임
@@ -72,13 +74,13 @@
 
 | 환경 | DB | 데이터 | 색인 |
 |---|---|---|---|
-| DEV | 로컬 PostgreSQL 17(직접 설치 또는 `infra/docker-compose.dev.yml`) | 합성 seed만 | 차단 |
+| DEV | SQLite 파일(`backend/var/youngch.sqlite3`) | 합성 seed만 | 차단 |
 | STAGING | 별도 DB·저장소 | 승인된 경우에만 최소한의 실제 자료 | 인증 + 차단 |
 | PROD | 별도 DB·비밀·저장소 | 운영 데이터 | 허용(공개 콘텐츠만) |
 
-환경 구분은 환경 변수(`YCH_ENV` 등)로만 한다. `dev` 외 환경에서는 `DJANGO_SECRET_KEY` 미설정 시 기동하지 않는다. 운영 호스팅·RPO/RTO는 P11 승인 대기(D12).
+설정은 저장소 맨 위의 `.env` 하나로 한다. 두 서버가 같은 파일을 읽으므로 값이 어긋나지 않는다(`.env.example` 참고). `dev`가 아닌 환경에서 꼭 필요한 값이 빠지면 서버가 이유를 알려 주고 시작하지 않는다. 운영 호스팅·RPO/RTO는 P11 승인 대기(D12).
 
-Docker는 필수가 아니다. 애플리케이션은 `DATABASE_URL`로 PostgreSQL에 접속할 뿐이고, 저장소의 Docker 파일은 개발용 DB를 쉽게 띄우는 용도 하나다. 운영은 Docker 없이 Django·Next.js·PostgreSQL을 서버에 직접 설치하는 구성을 기본 후보로 둔다. 최종 선택은 P11에서 한다.
+Docker는 쓰지 않는다(2026-12-25 결정). Django와 Next.js를 서버에 직접 설치해 프로세스 두 개로 실행한다. 저장소에 Docker 파일이 있던 이유는 개발용 PostgreSQL 하나였고, 기본 DB가 SQLite가 되면서 필요가 없어졌다.
 
 ## ADR-010 공개 화면은 요청마다 서버 렌더링 (캐시 없음)
 
@@ -90,14 +92,32 @@ Docker는 필수가 아니다. 애플리케이션은 `DATABASE_URL`로 PostgreSQ
 ## ADR-011 배포 토폴로지와 신뢰 경계
 
 ```text
-방문자 ──HTTPS──> edge proxy(TLS 종료, X-Forwarded-For 덮어쓰기) ──> Next.js ──/api/*──> Django ──> PostgreSQL / 파일 저장소
+방문자 ──HTTPS──> edge proxy(TLS 종료, X-Forwarded-For 덮어쓰기) ──> Next.js ──/api/*──> Django ──> DB / 파일 저장소
 ```
 
 - Django는 외부에 직접 노출하지 않는다. 브라우저는 Next.js의 `/api/*` rewrite를 통해서만 API에 닿는다(same-origin 쿠키).
 - 클라이언트 IP는 edge proxy가 넣은 `X-Forwarded-For`만 신뢰한다. Next.js 서버는 이 헤더를 만들지 않으므로 proxy 단계로 세지 않는다. `YCH_NUM_PROXIES` 기본값은 0(헤더 불신)이고, 운영에서는 edge proxy를 둔 뒤 1로 설정한다. 0인 채로 운영하면 모든 방문자가 한 IP로 보여 로그인 요청 제한이 전체 관리자에게 걸린다.
+- Django는 `manage.py serve`로 프로세스 하나에 스레드 여러 개로 실행한다. 로그인·검색 횟수를 메모리에서 세므로 여러 개를 띄우지 않는다.
+- `/api/*` 전달 주소는 프런트를 빌드할 때 정해진다. 실행할 때의 `BACKEND_INTERNAL_URL`이 빌드한 값과 다르면 프런트가 시작하지 않는다.
 - 세션은 관리자 API를 쓸 때만 갱신한다. 공개 API·health 응답에는 `Set-Cookie`를 싣지 않는다.
 - Django 기본 관리자(`/django-admin/`)는 개발 환경에서만 켠다. 운영 관리 화면은 `/cms` 하나다.
 - 공개 여부를 바꾸는 쓰기는 모두 게시 권한을 요구한다: 콘텐츠 게시, 페이지 공개 범위, 게시판 공개 전환, SEO 대표 이미지 지정. "편집 권한 + 다른 권한의 조합"으로 비공개 자료를 공개로 만들 수 있는 경로를 두지 않는다.
+
+## ADR-012 DB: 기본은 SQLite, PostgreSQL은 설정으로 선택
+
+| 항목 | 내용 |
+|---|---|
+| 결정 | 기본 DB는 SQLite 파일 하나다. `DATABASE_URL`에 `postgres://…`를 적으면 PostgreSQL을 쓴다. 코드는 같다 |
+| 계획서와 다른 점 | 하위계획서 P03은 PostgreSQL을 전제로 했다. 저장소 소유자의 요청(2026-12-25)으로 기본값을 바꿨다 |
+| 근거 | 글을 쓰는 사람은 관리자 몇 명이고 나머지는 읽기다. 서버 한 대로 충분하다. DB 서버와 그 계정·비밀번호가 없어져 설치와 운영이 단순해지고, 백업은 파일 하나로 끝난다 |
+| 지키는 장치 | 쓰기는 한 번에 하나씩 처리한다(`BEGIN IMMEDIATE`, 최대 20초 대기). 쓰는 동안에도 방문자는 읽을 수 있다(WAL). 사이트를 켠 채로 백업·복원한다 |
+| 한계 | DB 파일은 Django가 도는 서버의 디스크에 있어야 한다. 네트워크 드라이브에 두거나 서버 여러 대가 함께 쓸 수 없다 |
+
+아래 중 하나라도 생기면 PostgreSQL로 옮긴다. 방법은 [운영 안내](05-operations-runbook.md)의 "PostgreSQL로 옮기기"에 있다.
+
+- Django 서버를 두 대 이상으로 늘릴 때
+- 회원 글쓰기·댓글·상담 접수처럼 방문자가 쓰는 기능이 생겨 여러 사람이 동시에 계속 저장할 때
+- 호스팅 회사가 관리해 주는 DB의 자동 백업·시점 복구가 필요할 때
 
 ## 미결정 사항과 현재 구현의 기본값
 

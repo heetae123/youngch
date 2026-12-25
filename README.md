@@ -9,9 +9,9 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
 ![Tailwind CSS 4](https://img.shields.io/badge/Tailwind_CSS-4-0f172a?logo=tailwindcss)
 ![Django 5.2](https://img.shields.io/badge/Django-5.2-092e20?logo=django)
-![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169e1?logo=postgresql&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-003b57?logo=sqlite&logoColor=white)
 
-[프런트엔드 설계](docs/06-frontend-design.md) · [기술 결정](docs/02-architecture-adr.md) · [API 계약](docs/03-api-contract.md) · [실행 방법](#개발-환경-실행)
+[프런트엔드 설계](docs/06-frontend-design.md) · [기술 결정](docs/02-architecture-adr.md) · [API 계약](docs/03-api-contract.md) · [실행 방법](#실행)
 
 <img src="docs/images/site-home.png" width="820" alt="공개 홈페이지 첫 화면">
 
@@ -54,7 +54,7 @@ flowchart LR
     adm["관리 API<br/>세션 · 권한 검사"]
   end
 
-  db[(PostgreSQL)]
+  db[("SQLite<br/>파일 하나")]
 
   visitor --> proxy --> site -- "쿠키 없음" --> pub --> db
   admin --> cms -- "쿠키 + CSRF" --> adm --> db
@@ -127,49 +127,50 @@ classDiagram
 아직 안 되는 것(승인·자료 대기): 실제 카야 데이터 이관, 운영 호스팅·전환, 온라인요람·신앙상담·회원 기능, 댓글.
 해당 메뉴는 방문자에게 "준비 중" 안내만 보인다. 자세한 기본값은 [ADR 문서](docs/02-architecture-adr.md)의 "미결정 사항" 표를 본다.
 
-## 개발 환경 실행
+## 실행
 
-필요: PostgreSQL 17, Python 3.12 + [uv](https://docs.astral.sh/uv/), Node.js 22. **Docker는 없어도 된다.**
+필요한 것은 Python 3.12 + [uv](https://docs.astral.sh/uv/)와 Node.js 22뿐이다. **Docker도, DB 설치도 필요 없다.** 자료는 `backend/var/` 폴더의 파일에 저장된다.
 
-### 1) 데이터베이스: 둘 중 하나
-
-**직접 설치한 PostgreSQL** (Docker 불필요)
+### 내 컴퓨터에서
 
 ```bash
-psql -U postgres -c "CREATE ROLE youngch LOGIN CREATEDB PASSWORD 'youngch_dev_only'"
-psql -U postgres -c "CREATE DATABASE youngch OWNER youngch"
-
-# 백엔드를 실행할 터미널에서
-export DATABASE_URL=postgres://youngch:youngch_dev_only@127.0.0.1:5432/youngch
-# PowerShell: $env:DATABASE_URL = "postgres://youngch:youngch_dev_only@127.0.0.1:5432/youngch"
-```
-
-`CREATEDB`는 테스트와 백업 검증이 임시 DB를 만들 때 필요하다. 위 비밀번호는 개발 전용이다.
-
-**Docker** (`DATABASE_URL` 설정 없이 기본값으로 연결된다)
-
-```bash
-docker compose -f infra/docker-compose.dev.yml up -d
-```
-
-### 2) 백엔드와 프런트
-
-```bash
-# 백엔드 (http://127.0.0.1:8010)
+# 터미널 1: 백엔드 (http://127.0.0.1:8010)
 cd backend
 uv sync
 uv run python manage.py migrate
-uv run python manage.py seed_demo          # 합성 데이터: 메뉴 41개, 샘플 페이지·게시글, 관리 계정
+uv run python manage.py seed_demo          # 샘플: 메뉴 41개, 페이지·게시글, 관리 계정
 uv run python manage.py runserver 8010
 
-# 프런트 (http://localhost:3010, 관리자 CMS 는 /cms)
+# 터미널 2: 프런트 (http://localhost:3000, 관리자 CMS 는 /cms)
 cd frontend
 npm ci
 npm run dev
 ```
 
-`seed_demo`는 관리 계정 `admin`·`manager`·`youth`를 만든다. 비밀번호는 `YCH_SEED_PASSWORD` 환경 변수나 `--password`로 정하고,
-정하지 않으면 무작위 값을 한 번 출력한다. 운영 환경에서는 실행되지 않는다.
+`seed_demo`는 관리 계정 `admin`·`manager`·`youth`를 만들고 무작위 비밀번호를 한 번 보여 준다. 원하는 값이 있으면 `--password`나 환경 변수 `YCH_SEED_PASSWORD`로 정한다. 운영 환경에서는 실행되지 않는다.
+
+### 서버에서
+
+`.env.example`을 `.env`로 복사해 주소와 비밀 값을 채운 뒤 실행한다. 자세한 순서는 [운영 안내](docs/05-operations-runbook.md)에 있다.
+
+```bash
+# 터미널 1: 백엔드
+cd backend
+uv sync
+uv run python manage.py migrate
+uv run python manage.py create_admin <아이디>     # 첫 관리자. 임시 비밀번호를 한 번 보여 준다
+uv run python manage.py serve
+
+# 터미널 2: 프런트
+cd frontend
+npm ci
+npm run build
+npm start
+```
+
+### DB를 바꾸고 싶다면
+
+기본은 SQLite다. 관리자 몇 명이 글을 쓰고 방문자는 읽는 이 사이트에는 이것으로 충분하다. 서버를 여러 대로 늘리거나 방문자가 글을 쓰는 기능이 생기면 `.env`의 `DATABASE_URL`에 PostgreSQL 주소를 적는다. [이유와 기준](docs/02-architecture-adr.md#adr-012-db-기본은-sqlite-postgresql은-설정으로-선택) · [옮기는 방법](docs/05-operations-runbook.md#postgresql로-옮기기)
 
 ## 검증
 
@@ -177,7 +178,7 @@ npm run dev
 cd backend && uv run ruff check . && uv run mypy . && uv run pytest
 cd frontend && npm run lint && npm run typecheck && npm run build
 
-# E2E: 백엔드(8010)·프런트(3010)를 띄우고 seed 를 넣은 상태에서. 비밀번호는 seed 때 정한 값.
+# E2E: 백엔드(8010)와 프런트(3000)를 띄우고 seed 를 넣은 상태에서. 비밀번호는 seed 때 정한 값.
 cd tests && npm ci && npx playwright install chromium
 YCH_E2E_PASSWORD='<seed 비밀번호>' npm run e2e
 ```
@@ -191,8 +192,8 @@ docs/        요구사항, 설계, ADR, API 계약, 운영 문서
 backend/     Django + DRF: 인증·권한, CMS, 게시판, 파일, SEO, 감사, 운영
 frontend/    Next.js: 공개 홈페이지(서버 렌더링) + 관리자 CMS(/cms)
 migration/   이관 도구: 원본 어댑터, 매핑, ETL, 대사 검증
-infra/       개발용 DB의 Docker 구성(선택)
 tests/       E2E(Playwright)
+.env.example 설정 값 견본과 설명
 ```
 
 ## 문서
@@ -203,7 +204,7 @@ tests/       E2E(Playwright)
 | [02 기술 결정(ADR)](docs/02-architecture-adr.md) | 결정과 이유, 미결정 사항의 기본값 |
 | [03 API 계약](docs/03-api-contract.md) | API 동작 규칙 |
 | [04 화면 목표](docs/04-ux-goals.md) | 사용자, 단계 예산, 상태 목록, 문구, 접근성 |
-| [05 운영 안내](docs/05-operations-runbook.md) | 운영·백업·장애 대응(초안) |
+| [05 운영 안내](docs/05-operations-runbook.md) | 서버에 올리기, 백업·복원, 장애 대응(초안) |
 | [06 프런트엔드 설계](docs/06-frontend-design.md) | 흐름도, 클래스 다이어그램, 상태도, 데이터 모델 |
 | [이관 도구](migration/README.md) | 사용법 |
 | [PLAN.md](PLAN.md) · [Test Report/](Test%20Report/) | 구현 계획, 검증 결과 |

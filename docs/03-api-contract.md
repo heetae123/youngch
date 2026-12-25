@@ -120,7 +120,7 @@
 - `GET /public/boards/{slug}/posts?page=&page_size=&q=` → 페이지네이션된 **PostSummary**. 상단 고정 우선, 게시일 내림차순. `q`는 제목·본문 평문 부분 일치.
 ```json
 {"id":12,"title":"…","path":"/news/notice/12","author":"…|null(show_author=false)","published_at":"…","pinned":false,
- "excerpt":"본문 평문 앞 140자","cover":Asset|null,"attachment_count":2,"view_count":10,"sermon":Sermon|null}
+ "excerpt":"본문 평문 앞 140자","cover":Asset|null,"attachment_count":2,"view_count":"10|null(show_view_count=false)","sermon":Sermon|null}
 ```
 - `GET /public/boards/{slug}/posts/{id}` → PostSummary + `{"body":"정제된 HTML","images":[Asset],"files":[Asset],"prev":{"id","title","path"}|null,"next":…,"board":{"slug","name","path","type"},"seo":Seo}`. 조회 시 `view_count` +1.
 - **Sermon**: `{"preached_on":"2026-12-20","preacher":"…","scripture":"…","worship_type":"주일예배","video_provider":"youtube","external_video_id":"…"}`
@@ -133,7 +133,7 @@
 `apps.media.services.is_publicly_reachable(asset)`가 참일 때만 바이트를 보낸다. 아니면 404. 헤더: 저장된 `Content-Type`, `X-Content-Type-Options: nosniff`, 이미지·PDF는 `Content-Disposition: inline`, 그 외는 `attachment`(RFC 5987 파일명), `Cache-Control: public, max-age=300`. `filename` 조각은 표시용이며 검증에 쓰지 않는다.
 
 ### 1.8 `GET /public/sitemap`
-`{"urls":[{"path":"/about/greeting","lastmod":"…"}]}` — 홈, 공개 페이지(대표 route 있음, noindex 아님), 공개 게시판, 공개 게시글(noindex 아님)만. 제한·초안·리디렉션 주소는 넣지 않는다.
+`{"urls":[{"path":"/about/greeting","lastmod":"…"}]}` — 홈, 공개 페이지(대표 route 있음, noindex 아님), 공개 게시판, 공개 게시글(noindex 아님)만. 홈으로 지정한 페이지는 자기 주소가 있어도 `/` 하나로만 나온다(검색 결과도 같다). 제한·초안·리디렉션 주소는 넣지 않는다.
 
 ---
 ## 2. 관리 API
@@ -144,17 +144,17 @@
 | 메서드·경로 | 설명 |
 |---|---|
 | `GET /admin/auth/csrf` | AllowAny. `csrftoken` 쿠키 발급. `{"csrfToken":"…"}` |
-| `POST /admin/auth/login` | AllowAny + CSRF 필수 + throttle(`login`). `{username,password}` → **Me**. 실패는 계정 존재 여부와 무관하게 400 `invalid_credentials`(같은 문구). 비활성·비관리 계정도 같은 응답. 성공·실패 모두 감사 기록(`auth.login`, `auth.login_failed`) |
+| `POST /admin/auth/login` | AllowAny + CSRF 필수 + throttle(`login`: 접속 주소마다 기본 분당 10회, 계정마다 그 5배. 주소 제한에 걸린 요청은 계정 횟수에 넣지 않는다). `{username,password}` → **Me**. 실패는 계정 존재 여부와 무관하게 400 `invalid_credentials`(같은 문구). 비활성·비관리 계정도 같은 응답. 성공·실패 모두 감사 기록(`auth.login`, `auth.login_failed`) |
 | `POST /admin/auth/logout` | 204 |
 | `GET /admin/auth/me` | **Me** |
 | `POST /admin/auth/password` | `{old_password,new_password}` → 204. 비밀번호 검증기 적용, 세션 유지, `must_change_password=false` |
 
-`must_change_password=true` 인 계정은 `auth/{csrf,me,logout,password}` 를 뺀 모든 관리 API 에서 403 `password_change_required` 를 받는다.
+`must_change_password=true` 인 계정은 `auth/{csrf,me,logout,password}` 와 `GET config`(비밀번호 변경 화면이 쓰는 공통값)를 뺀 모든 관리 API 에서 403 `password_change_required` 를 받는다. 새 비밀번호는 지금 것과 달라야 한다.
 
 **Me**: `{"id","username","display_name","email","is_superuser","must_change_password","roles":[{"code","name"}],"capabilities":["page.edit",…],"board_grants":[{"board_id","action","scope"}],"page_grants":[{"page_id","action"}]}`
 
 ### 2.2 계정·역할 `[user.manage]`
-- `GET /admin/users?q=` · `POST /admin/users` `{username,display_name,email,password,role_codes:[…]}` · `GET|PATCH /admin/users/{id}` (`display_name,email,is_active,role_codes`) · `POST /admin/users/{id}/set-password` `{new_password}`(→ `must_change_password=true`). 계정 삭제는 없다(비활성화).
+- `GET /admin/users?q=` · `POST /admin/users` `{username,display_name,email,password,role_codes:[…]}`(→ `must_change_password=true`) · `GET|PATCH /admin/users/{id}` (`display_name,email,is_active,role_codes`) · `POST /admin/users/{id}/set-password` `{new_password}`(→ `must_change_password=true`). 계정 삭제는 없다(비활성화).
 - 응답에 비밀번호·해시를 싣지 않는다.
 - 권한 상승 방지(음성 케이스 필수):
   - 자기 자신의 `role_codes`·`is_active`는 바꿀 수 없다(403).
@@ -169,6 +169,7 @@
 
 ### 2.3 감사 기록 `[audit.view]`
 `GET /admin/audit?action=&resource_type=&resource_id=&actor=&date_from=&date_to=` → `{"id","created_at","actor":{"id","name"}|null,"action","resource_type","resource_id","resource_label","summary","request_id"}`. 읽기 전용.
+- `GET /admin/audit/actors` → `[{"id","name","username"}]`(이름순, 페이지네이션 없음). 감사 기록에 한 번이라도 나온 계정. "사람" 필터의 선택 목록에 쓴다.
 
 ### 2.4 대시보드 (관리 계정 누구나, 본인 권한 범위로 필터)
 `GET /admin/dashboard` → `{"counts":{"pages","boards","posts","media"},"pending":[{"type":"page|post","id","title","updated_at","updated_by"}],"recent_activity":[감사 항목 최대 10],"restricted":[{"type":"page|board","id","title","path"}]}`
@@ -179,7 +180,7 @@
 - `PATCH /admin/site/{key}` `{value,revision}` → `{"value","revision","updated_at"}`. key별 JSON Schema 검증, 미등록 key는 404, `revision` 불일치 409.
 - 등록 key: `identity{name,tagline,logo_asset_id}` · `contact{address,phone,fax,email,office_hours}` · `footer{copyright,links[{label,href}]}` · `social{youtube,instagram,blog}` · `seo{default_title,title_suffix,default_description,og_asset_id}` · `verification{naver,google}` · `home{page_id}`
   - `*_asset_id`는 존재하는 공개 가능 이미지여야 한다. `home.page_id`는 존재하는 페이지. 링크는 `is_safe_link`.
-- `GET /admin/theme` · `PATCH /admin/theme` `{tokens,revision}`. 허용 토큰만: `color_primary,color_accent,color_bg,color_surface,color_text`(`#rrggbb`), `font_heading`(`serif|sans`), `radius`(`none|sm|md|lg`). 그 외 키·값은 400.
+- `GET /admin/theme` → `{"tokens":{…},"defaults":{…},"revision","updated_at"}` · `PATCH /admin/theme` `{tokens,revision}`. `defaults` 는 처음 디자인(정본: `apps/cms/site_schema.py` 의 `THEME_DEFAULTS`). 허용 토큰만: `color_primary,color_accent,color_bg,color_surface,color_text`(`#rrggbb`), `font_heading`(`serif|sans`), `radius`(`none|sm|md|lg`). 그 외 키·값은 400.
 
 ### 2.6 메뉴 (B02) — 조회는 관리 계정 누구나, 변경은 `[menu.manage]`
 - `GET /admin/menus` → `{"items":[AdminMenuNode]}` (숨김 포함 전체 트리)
@@ -193,6 +194,8 @@
 | 메서드·경로 | 권한 | 설명 |
 |---|---|---|
 | `GET /admin/pages?q=&status=` | 관리 계정 | 볼 수 있는 페이지만(전역 page.edit/page.publish → 전체, 아니면 위임받은 페이지) |
+| `GET /admin/pages/options` | 관리 계정 | 고르기 목록(페이지네이션 없음): `[{"id","title","status","access","path","is_home"}]`. `menu.manage`·`site.manage`·`user.manage` 가 있으면 전체, 아니면 위 목록과 같은 범위 |
+| `GET /admin/pages/home` | `[page.edit|page.publish@page]` | 홈으로 지정된 페이지의 **PageDetail**(게시 여부와 무관). 지정이 없으면 404 `home_not_set` |
 | `POST /admin/pages` | `[page.edit]` | `{title,slug,access?,path?}` → 201 **PageDetail**. 빈 리비전 v1 생성, `path`가 있으면 대표 route 생성 |
 | `GET /admin/pages/{id}` | `[page.edit|page.publish@page]` | **PageDetail** |
 | `PATCH /admin/pages/{id}` | `[page.edit@page]`; `access` 변경은 `[page.publish@page]` | `{title?,slug?,access?,lock_version}` |
@@ -210,7 +213,7 @@
 **PageDetail**
 ```json
 {"id","slug","title","status","access","path","lock_version","published_at","updated_at",
- "has_unpublished_changes":true,"can_edit":true,"can_publish":false,
+ "has_unpublished_changes":true,"can_edit":true,"can_publish":false,"is_home":false,
  "editing":{"revision_id","version","is_draft":true,"title","change_note","blocks":[{"id","type","config"}],
             "assets":{"<uuid>":AdminAsset},"updated_at","updated_by"},
  "published":{"revision_id","version","published_at"}|null,
@@ -238,7 +241,9 @@
 모든 링크 값은 `apps.core.sanitize.is_safe_link`를 통과해야 한다. `asset_id`는 존재하는(삭제되지 않은) 에셋이어야 한다.
 
 ### 2.8 게시판 (B05) — 조회는 볼 수 있는 범위, 변경은 `[board.manage]`
-- `GET /admin/boards` → `[{"id","slug","name","type","description","status","access","settings","path","post_count","can_edit_posts","can_publish_posts","requirement_id"}]`(페이지네이션 없음)
+- `GET /admin/boards` → `[{"id","slug","name","type","description","status","access","settings","path","post_count","can_edit_posts","can_publish_posts","can_change_access","requirement_id"}]`(페이지네이션 없음)
+- `GET /admin/boards/options` → `[{"id","slug","name","type","status","access","path"}]`. 고르기 목록. `menu.manage`·`user.manage`·`page.edit`(위임 포함)가 있으면 전체, 아니면 위 목록과 같은 범위
+- 글이 하나라도 있는 게시판(삭제한 글 포함)의 `type` 은 바꿀 수 없다(400).
 - `POST /admin/boards` `{slug,name,type,description?,access?,settings?,path?}` · `GET|PATCH /admin/boards/{id}` · `DELETE`(게시글이 있거나 메뉴가 연결했으면 409 `in_use`)
 - `settings` 스키마: `{page_size:5~50(기본 20),list_style:"list|card|gallery|video",show_author:bool(기본 true),show_view_count:bool}`
 - 새 게시판의 `access` 기본값은 `restricted`(기본 차단). `public` 전환은 감사 기록에 남긴다.
@@ -260,7 +265,7 @@
 | `GET /admin/posts/{id}/revisions` · `…/revisions/{rev_id}` · `POST …/restore` | 페이지와 동일 규칙 | |
 | `GET /admin/posts/{id}/preview` | 조회 권한 | 공개 글 상세(1.5)와 같은 형태로 작업 초안 렌더 |
 
-**PostDetail**: `{"id","board":{"id","slug","name","type","path"},"status","pinned","author_display","published_at","updated_at","deleted_at","lock_version","path","has_unpublished_changes","can_edit","can_publish","editing":{"revision_id","version","is_draft","title","body","metadata","attachments":[{"asset":AdminAsset,"role","caption","position"}],"change_note","updated_at","updated_by"},"published":{…}|null,"sermon":Sermon|null}`
+**PostDetail**: `{"id","board":{"id","slug","name","type","path"},"status","pinned","author_display","published_at","updated_at","deleted_at","lock_version","path","has_unpublished_changes","can_edit","can_publish","can_delete","editing":{"revision_id","version","is_draft","title","body","metadata","attachments":[{"asset":AdminAsset,"role","caption","position"}],"change_note","updated_at","updated_by"},"published":{…}|null,"sermon":Sermon|null}`
 
 규칙:
 - `body`는 저장 시 `sanitize_html`, `body_text`는 평문. 본문 속 내부 파일 URL은 자동으로 `inline` 역할 첨부로 등록한다(공개 전달 판정에 필요).
@@ -308,7 +313,15 @@
 - `GET /admin/ops/backups` `[ops.manage]`
 - CLI(`manage.py`): `backup_create [--kind db|media|all]`, `backup_verify <id>`(임시 DB에 복원해 테이블 건수 대조), `backup_restore <id> --confirm`.
 
-### 2.13 이관 도구 (B13) — CLI만, API 없음
+### 2.13 관리 화면 공통값
+`GET /admin/config` (관리 계정 누구나, 임시 비밀번호 상태 포함) →
+```json
+{"site_name":"…","upload":{"max_bytes":52428800,"extensions":{"image":["jpg",…],"document":["pdf",…],"other":["zip"]}},
+ "menu_max_depth":3,"password_min_length":10,"reserved_prefixes":["/api","/cms",…]}
+```
+서버가 정하는 한도·규칙이다. 화면은 같은 값을 따로 적지 않고 이 응답을 쓴다. 블록·사이트 설정의 길이·개수 한도는 `GET /admin/block-types` 의 `schema`, `GET /admin/site` 의 `schemas` 가 정본이다.
+
+### 2.14 이관 도구 (B13) — CLI만, API 없음
 `manage.py legacy_inspect|legacy_dryrun|legacy_import|legacy_verify --source <번들 경로> [--adapter sample_json]`. 상세는 `migration/README.md`. 실제 카야 어댑터는 원본 형식 확인 후 추가한다.
 
 ## 3. 구현 반영 사항 (본문과 다르면 이 절이 우선)
@@ -323,7 +336,7 @@
   - 게시글: 초안 저장·게시·게시 취소·상단 고정·복원. 초안 버리기는 선택, 삭제·복구는 받지 않는다.
 - 사이트 설정·테마의 `revision`은 0에서 시작하고 `PATCH`는 기존 값에 병합한다. `revision`이 없으면 400, 낡았으면 409(+`current_revision`).
 - 그 밖의 409 코드: `in_use`, `has_children`, `system_role`, `last_admin`, `primary_route`, `post_deleted`, `not_deleted`, `not_published`, `no_draft`, `no_published_revision`, `not_restorable`, `revision_not_frozen`.
-- `must_change_password`인 계정은 `auth/{csrf,me,logout,password}`를 뺀 모든 관리 API에서 403 `password_change_required`를 받는다.
+- `must_change_password`인 계정은 `auth/{csrf,me,logout,password}`와 `GET config`를 뺀 모든 관리 API에서 403 `password_change_required`를 받는다.
 - 공개 API·`/health`·`/ready` 응답에는 `Set-Cookie`가 없다. 관리 세션 만료는 관리 API 사용 시 최대 5분에 한 번 연장된다.
 
 ### 3.2 권한 (공개 여부를 바꾸는 쓰기는 게시 권한이 필요하다)
